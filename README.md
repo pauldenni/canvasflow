@@ -158,6 +158,12 @@ Dragging a selection that includes locked cards moves only the unlocked ones. Cl
 - Click another card to glide to it. Press Escape, or use the floating "Back to canvas" button, to leave focus and zoom out to show every card. CanvasFlow mode stays on. Clicking the blank canvas does nothing. Delete or Backspace deletes the selected card as usual, and you stay where you are.
 - Run "Show CanvasFlow diagnostics" to inspect your local Obsidian Canvas internals.
 
+## Agent skill
+
+The [`skill/canvasflow`](skill/canvasflow) folder is an [Agent Skill](https://agentskills.io) (`SKILL.md`) that teaches AI coding agents (Claude Code, Codex, Cursor and others) to write CanvasFlow canvases and Mermaid flowcharts in your vault: the right shape ids and sizes, line styles and labels, and how to leave a note's link to its canvas intact. It includes `scripts/check_canvas.py`, which checks a `.canvas` file.
+
+To use it with Claude Code, copy the folder to `~/.claude/skills/canvasflow` (all your projects) or to `.claude/skills/canvasflow` in your vault. For other agents, put it wherever they look for skills.
+
 ## Install for local testing
 
 1. Place the `canvasflow` folder here:
