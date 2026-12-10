@@ -43,7 +43,10 @@ def check(path):
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, ValueError) as e:
-        return [f"can't read as JSON: {e}"], []
+        hint = ""
+        if "control character" in str(e):
+            hint = " (a raw line break inside a string? write it as \\n)"
+        return [f"can't read as JSON: {e}{hint}"], []
     if not isinstance(data, dict):
         return ["top level must be an object"], []
 
@@ -203,6 +206,25 @@ def check(path):
             else:
                 for j, label in enumerate(labels):
                     check_label_pos(f"{where}: canvasflowLabels[{j}]", label, need_text=True)
+
+    # A double-escaped line break ("\\n" in the file) shows up as the characters \ and n.
+    def check_newlines(where, value):
+        if isinstance(value, str) and "\\n" in value:
+            warn(f"{where} contains a literal \\n, which Obsidian shows as the characters \\ and n; "
+                 "if you meant a line break, write it as a single JSON escape")
+
+    for n in by_id.values():
+        check_newlines(f"node {n['id']!r}: text", n.get("text"))
+        check_newlines(f"node {n['id']!r}: label", n.get("label"))
+    for e in edges:
+        if not isinstance(e, dict):
+            continue
+        check_newlines(f"edge {e.get('id')!r}: label", e.get("label"))
+        extra = e.get("canvasflowLabels")
+        if isinstance(extra, list):
+            for j, label in enumerate(extra):
+                if isinstance(label, dict):
+                    check_newlines(f"edge {e.get('id')!r}: canvasflowLabels[{j}].text", label.get("text"))
 
     # Layout hints: overlapping cards, and groups listed after cards they hold.
     def box(n):

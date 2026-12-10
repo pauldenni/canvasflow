@@ -18,7 +18,11 @@ CanvasFlow is an Obsidian plugin. It adds flowchart features to Obsidian's own C
 | A diagram they'll arrange, resize and annotate by hand, or one with shapes Mermaid lacks (star, cloud, arrows, octagon, speech bubble) | A `.canvas` file (see [references/canvas-fields.md](references/canvas-fields.md)) |
 | Both a note and a canvas kept in step | A Mermaid block, then have the user run **Edit Mermaid block as a canvas** in Obsidian (see "Linked notes and canvases" below) |
 
-If you're not sure, write Mermaid. It's shorter, harder to get wrong, and CanvasFlow can turn it into a canvas with one command (**Add Mermaid flowchart to canvas**).
+If you're not sure, write Mermaid.
+
+## Works with the json-canvas skill
+
+Obsidian's own [`json-canvas` skill](https://github.com/obsidianmd/obsidian-skills) covers standard JSON Canvas files. This skill adds what CanvasFlow puts on top: shapes, line styles, extra labels, text formatting, locks and the Mermaid link. If both are installed, follow both. Where they differ, this skill wins for CanvasFlow's `canvasflow…` fields. Without the plugin, a canvas from this skill is still a valid canvas that json-canvas can read and edit. It's shorter, harder to get wrong, and CanvasFlow can turn it into a canvas with one command (**Add Mermaid flowchart to canvas**).
 
 ## Writing a .canvas file
 
@@ -30,7 +34,9 @@ Read [references/canvas-fields.md](references/canvas-fields.md) before you write
 4. Every edge needs `id`, `fromNode` and `toNode`, and they must be the ids of nodes in the file. Also set `fromSide` and `toSide` (`top`, `right`, `bottom`, `left`), so lines leave and enter cards the way the chart flows.
 5. A line has an arrowhead at its end (`toEnd`) and none at its start (`fromEnd`) unless you say otherwise. Use `"toEnd": "none"` for a plain line and `"fromEnd": "arrow"` for an arrow at both ends.
 6. Lay cards out on a grid. Leave about 90 units between rows and 60 to 80 between cards in a row. Put a group's cards fully inside the group's rectangle with about 30 units of padding, because a card counts as inside a group only if it's fully inside.
-7. Run `python3 scripts/check_canvas.py <file.canvas>` afterwards. It checks the JSON, the ids, the edge ends and every CanvasFlow field. Fix what it reports.
+7. Build the file with a JSON serializer (`json.dumps`, `JSON.stringify`), not by pasting strings together. A serializer escapes quotes and line breaks for you.
+8. In card text and labels, a line break is the JSON escape `\n`. Don't double-escape it as `\\n`: Obsidian then shows the two characters `\` and `n` in the card instead of a new line. And never put a raw line break inside a JSON string, because that makes the file invalid.
+9. Run `python3 scripts/check_canvas.py <file.canvas>` afterwards. It checks the JSON, the ids, the edge ends and every CanvasFlow field. Fix what it reports.
 
 When you **edit** an existing canvas:
 
