@@ -1,6 +1,7 @@
 ---
 name: canvasflow
 description: Create and edit flowcharts in an Obsidian vault as Canvas files (.canvas) or Mermaid flowcharts, using the CanvasFlow plugin's shapes, line styles, labels and Mermaid-to-canvas link. Use when asked to make, change or convert a flowchart, process map, decision tree or diagram in Obsidian, to edit a .canvas file, or to turn Mermaid into a canvas or a canvas into Mermaid.
+license: MIT
 ---
 
 # CanvasFlow: flowcharts on Obsidian Canvas

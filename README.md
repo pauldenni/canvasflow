@@ -191,3 +191,7 @@ If you keep the code somewhere else, the build can copy the plugin into your vau
 - Add Mermaid flowchart to canvas
 - Open Mermaid code panel
 - Edit Mermaid block as a canvas (in a note, with the cursor in a Mermaid block)
+
+## License
+
+MIT. See [LICENSE](LICENSE).
