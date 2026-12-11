@@ -31,12 +31,12 @@ Everything it writes is a standard Canvas file or Mermaid block, so it opens in 
 
 ### Install the skill
 
-Get the `skill/canvasflow` folder from this repository (clone it, or download it as a ZIP from GitHub), then:
+Download `canvasflow-skill.zip` from the [latest release](https://github.com/pauldenni/canvasflow/releases/latest) and unzip it, which gives you a `canvasflow` folder. (Or take the `skill/canvasflow` folder from this repository.) Then:
 
 - **Claude Code:** copy the folder to `~/.claude/skills/canvasflow` to use it everywhere, or to `.claude/skills/canvasflow` in your vault to use it only there. Start Claude Code in your vault folder and ask for a flowchart.
 - **Other AI assistants that support Agent Skills:** put the folder wherever they look for skills.
 
-The skill doesn't come with the plugin when you install it from Obsidian; it's a separate download from this repository.
+The skill doesn't come with the plugin when you install it from Obsidian; it's a separate download.
 
 To try it out, [`skill/testing`](skill/testing) has a ready-made test vault and a checklist of prompts.
 
@@ -44,7 +44,7 @@ To try it out, [`skill/testing`](skill/testing) has a ready-made test vault and 
 
 See the canvas you're working on as Mermaid flowchart code, live in both directions, in the right sidebar.
 
-Open the command palette and run **Open Mermaid code panel**. The panel follows whichever canvas you're working in.
+Click the **Open Mermaid code panel** button (`</>`) at the end of the bar at the bottom of the canvas, or run **Open Mermaid code panel** from the command palette. The panel follows whichever canvas you're working in.
 
 - **Draw on the canvas** and the code updates: add, move, connect, relabel, recolor or delete cards and lines.
 - **Edit the code** and the canvas updates a moment after you stop typing. A line under the code says what changed.
@@ -206,6 +206,12 @@ Dragging a selection that includes locked cards moves only the unlocked ones. Cl
 3. Restart Obsidian or reload the plugin.
 
 If you keep the code somewhere else, the build can copy the plugin into your vault for you. Create a file called `.vault-plugin-dir` next to `package.json` with one line, the full path to your vault's `.obsidian/plugins/canvasflow` folder. Every `npm run build` (and every rebuild under `npm run dev`) then copies `main.js`, `manifest.json` and `styles.css` there. The file is not committed, so each computer has its own.
+
+## Releasing
+
+1. Set the new version in `manifest.json` and add it to `versions.json` with the minimum Obsidian version (`minAppVersion`).
+2. Commit, then tag the commit with the version, with no `v` in front, and push the tag: `git tag 0.6.0 && git push origin 0.6.0`.
+3. The release workflow checks that the tag matches both files, builds the plugin, and makes a draft GitHub release with `main.js`, `manifest.json`, `styles.css` and `canvasflow-skill.zip`. Write the release notes on GitHub and publish it.
 
 ## Commands
 
