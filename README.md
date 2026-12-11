@@ -1,11 +1,44 @@
 # CanvasFlow - Obsidian Plugin
 
-CanvasFlow is an Obsidian plugin for flowcharts on Canvas. Edit Mermaid flowcharts by drawing them on Canvas, and turn any canvas flowchart into Mermaid code. Switch seamlessly between writing Mermaid code and editing directly on the canvas. It builds on what Obsidian already has: your flowcharts are ordinary Canvas files and ordinary Mermaid code blocks in your notes, so they keep working anywhere Obsidian does, with or without the plugin.
+CanvasFlow is an Obsidian plugin for flowcharts on Canvas. Edit Mermaid flowcharts by drawing them on Canvas, and turn any canvas flowchart into Mermaid code. Switch seamlessly between writing Mermaid code and editing directly on the canvas. It builds on what Obsidian already has: your flowcharts are ordinary Canvas files and ordinary Mermaid code blocks in your notes, so they keep working anywhere Obsidian does, with or without the plugin. And it comes with an agent skill, so you can describe a flowchart in plain language and have your AI assistant draw it for you.
 
+- **Make flowcharts with AI:** an agent skill teaches Claude and other AI assistants to build CanvasFlow canvases and Mermaid flowcharts from a plain-language description, and to edit the ones you have without breaking them.
 - **Mermaid, both ways:** a live code panel beside the canvas, visual editing of the Mermaid blocks in your notes, and copying or adding flowcharts as code.
 - **Diagramming tools:** 28 shapes, line styles (dashed, dotted, thickness, straight and elbow lines), movable line labels, text formatting and card locking.
 - **Focus mode:** glide between cards and center the one you click, for walking through a diagram.
 - **Built on Obsidian's own features:** no new file format and no separate editor. Canvases stay standard `.canvas` files, and Mermaid stays in standard code blocks that Obsidian draws itself.
+
+## Make flowcharts with AI
+
+Describe the flowchart you want, and let your AI assistant draw it. The [`skill/canvasflow`](skill/canvasflow) folder is an [Agent Skill](https://agentskills.io): instructions that teach an AI assistant how CanvasFlow works, so what it makes looks right in Obsidian the first time.
+
+Ask in plain language, for example:
+
+- "Make a flowchart of our customer onboarding process as a canvas."
+- "Add a flowchart of how we handle refunds to Refunds.md."
+- "Turn this Mermaid code into a canvas."
+- "Add a rollback step to the deploy flowchart."
+- "Rearrange Support process.canvas so it reads left to right."
+
+With the skill, the assistant:
+
+- **Picks the right format:** a canvas for diagrams you'll arrange by hand, a Mermaid block for charts that live in a note.
+- **Uses CanvasFlow's features:** the right shape for each step (rounded ends for start and finish, diamonds for decisions), elbow lines, dashed and dotted lines, labels and colors, sized and spaced so labels fit and cards don't overlap.
+- **Edits safely:** it leaves locked cards where they are, keeps a note's Mermaid block linked to its canvas, and keeps the fields it doesn't need to change.
+- **Checks its work:** the skill includes `scripts/check_canvas.py`, which checks a `.canvas` file for mistakes before you open it.
+
+Everything it writes is a standard Canvas file or Mermaid block, so it opens in Obsidian with or without the plugin. It works alongside Obsidian's own [`json-canvas` skill](https://github.com/obsidianmd/obsidian-skills).
+
+### Install the skill
+
+Get the `skill/canvasflow` folder from this repository (clone it, or download it as a ZIP from GitHub), then:
+
+- **Claude Code:** copy the folder to `~/.claude/skills/canvasflow` to use it everywhere, or to `.claude/skills/canvasflow` in your vault to use it only there. Start Claude Code in your vault folder and ask for a flowchart.
+- **Other AI assistants that support Agent Skills:** put the folder wherever they look for skills.
+
+The skill doesn't come with the plugin when you install it from Obsidian; it's a separate download from this repository.
+
+To try it out, [`skill/testing`](skill/testing) has a ready-made test vault and a checklist of prompts.
 
 ## Mermaid code panel
 
@@ -157,14 +190,6 @@ Dragging a selection that includes locked cards moves only the unlocked ones. Cl
 - Pan and zoom the canvas freely, the same as outside CanvasFlow mode. Dragging a card doesn't focus it.
 - Click another card to glide to it. Press Escape, or use the floating "Back to canvas" button, to leave focus and zoom out to show every card. CanvasFlow mode stays on. Clicking the blank canvas does nothing. Delete or Backspace deletes the selected card as usual, and you stay where you are.
 - Run "Show CanvasFlow diagnostics" to inspect your local Obsidian Canvas internals.
-
-## Agent skill
-
-The [`skill/canvasflow`](skill/canvasflow) folder is an [Agent Skill](https://agentskills.io) (`SKILL.md`) that teaches AI coding agents (Claude Code, Codex, Cursor and others) to write CanvasFlow canvases and Mermaid flowcharts in your vault: the right shape ids and sizes, line styles and labels, and how to leave a note's link to its canvas intact. It includes `scripts/check_canvas.py`, which checks a `.canvas` file.
-
-To use it with Claude Code, copy the folder to `~/.claude/skills/canvasflow` (all your projects) or to `.claude/skills/canvasflow` in your vault. For other agents, put it wherever they look for skills.
-
-To try it out, [`skill/testing`](skill/testing) has a ready-made test vault and a checklist of prompts.
 
 ## Install for local testing
 
