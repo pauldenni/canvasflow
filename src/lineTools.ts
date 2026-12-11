@@ -1,7 +1,9 @@
 import { Menu, addIcon, setIcon, setTooltip } from "obsidian";
-import { Box, Point, SIDE_DIR, Side, alignFacingEnds, routeElbow } from "./elbowRoute";
+import {
+  Box, Point, SIDE_DIR, Side, SideSlot, alignFacingEnds, alongSide, pickLabelSpot, pointAlong, routeElbow, sideMiddle, spreadSide,
+} from "./elbowRoute";
 import { POINTED_SIDES, SHAPE_KEY } from "./shapeGeometry";
-import { LineLabels } from "./lineLabels";
+import { LABEL_POS_KEY, LineLabels } from "./lineLabels";
 
 /**
  * Extra options for the lines (edges) between cards:
@@ -72,6 +74,22 @@ const BEND_DRAG_THRESHOLD = 4;
 const BEND_SNAP = 6;
 /** How far past the cards a U-shaped line's bend can be pulled. */
 const BEND_MAX_OUT = 2000;
+/** On an edge: where its ends were last spread along their sides (see `spreadEnds`). */
+const SPREAD = Symbol("canvasflowSpread");
+/** On an edge: the box its label was last put in by `reroute`, or null when it has none to place. */
+const LABEL_BOX = Symbol("canvasflowLabelBox");
+/** Shapes whose sides are flat all the way along, so lines can attach anywhere on them. */
+const FLAT_SHAPES = new Set(["rectangle", "process"]);
+/** On other shapes, lines sharing a side keep to this middle share of it, where the outline is close to the box. */
+const ROUNDED_BAND = 0.3;
+
+interface SpreadEnd {
+  node: AnyObj;
+  side: Side;
+  slot: SideSlot;
+  /** Whether other lines share this side. */
+  shared: boolean;
+}
 
 /**
  * The stretch of an elbow line that can be dragged: the one in the middle,
@@ -96,6 +114,8 @@ type PatchProto = (proto: AnyObj, method: string, wrap: (orig: (...a: any[]) => 
 export class LineTools {
   private labels: LineLabels;
   private bendHandles = new Set<SVGPathElement>();
+  /** Edges being redrawn right now, so redrawing their neighbours doesn't come back round to them. */
+  private busy = new Set<AnyObj>();
 
   constructor(private patchProto: PatchProto, private register: (cb: () => void) => void) {
     registerIcons();
@@ -112,6 +132,16 @@ export class LineTools {
     this.patchProto(Object.getPrototypeOf(canvas), "addEdge", orig => function (this: AnyObj, edge: AnyObj, ...rest: any[]) {
       const result = orig.call(this, edge, ...rest);
       self.watchEdge(edge);
+      return result;
+    });
+    // Lines left behind on a side close up the gap.
+    this.patchProto(Object.getPrototypeOf(canvas), "removeEdge", orig => function (this: AnyObj, edge: AnyObj, ...rest: any[]) {
+      const result = orig.call(this, edge, ...rest);
+      try {
+        if (self.getPath(this) === "elbow") {
+          self.redraw([...self.edgesOf(this, edge?.from?.node), ...self.edgesOf(this, edge?.to?.node)].filter(e => e !== edge));
+        }
+      } catch {}
       return result;
     });
     this.applyAll(canvas);
@@ -187,8 +217,19 @@ export class LineTools {
     // updatePath() runs on every card move; redraw the line as straight or elbow.
     this.patchProto(proto, "updatePath", orig => function (this: AnyObj, ...args: any[]) {
       const result = orig.apply(this, args);
-      try { self.reroute(this); } catch (err) { console.error("[CanvasFlow] line path", err); }
-      try { self.labels.layout(this); } catch {}
+      if (self.busy.has(this)) return result;
+      self.busy.add(this);
+      try {
+        try { self.reroute(this); } catch (err) { console.error("[CanvasFlow] line path", err); }
+        try { self.labels.layout(this); } catch {}
+      } finally {
+        self.busy.delete(this);
+      }
+      const after = self.pending.get(this);
+      self.pending.delete(this);
+      for (const fn of after ?? []) {
+        try { fn(); } catch (err) { console.error("[CanvasFlow] line path", err); }
+      }
       return result;
     });
 
@@ -230,6 +271,7 @@ export class LineTools {
     const toSide: Side | undefined = edge.to?.side;
     if (path === "curved" || !bezier || !fromSide || !toSide || !SIDE_DIR[fromSide] || !SIDE_DIR[toSide]) {
       this.placeBendHandle(edge, null);
+      this.forgetLayout(edge);
       return;
     }
 
@@ -240,6 +282,14 @@ export class LineTools {
     // The points on the cards themselves.
     let a = add(bezier.from, fromDir, -END_GAP);
     let l = add(bezier.to, toDir, -END_GAP);
+
+    // Elbow lines sharing a side of a card are spread out along it.
+    const spread = path === "elbow" ? this.spreadEnds(edge, fromSide, toSide) : null;
+    const fromSlot = spread?.from?.slot ?? { offset: 0, lane: 0 };
+    const toSlot = spread?.to?.slot ?? { offset: 0, lane: 0 };
+    if (path !== "elbow") this.forgetLayout(edge);
+    a = add(a, alongSide(fromSide), fromSlot.offset);
+    l = add(l, alongSide(toSide), toSlot.offset);
 
     // Facing ends that nearly line up are nudged along their sides until they do.
     const fromBox: Box | undefined = edge.from.node.getBBox?.();
@@ -279,7 +329,15 @@ export class LineTools {
       // Arrowheads keep Obsidian's placement: they already face the card's side.
       const start = fromEnd ? s : a;
       const end = toEnd ? c : l;
-      points = routeElbow(start, p1, p2, end, boxes);
+      // An end moved along its side takes its arrowhead with it.
+      if (fromSlot.offset && fromEnd?.el) fromEnd.el.style.transform = arrowTransform(a, -fromDir.x, -fromDir.y);
+      if (toSlot.offset && toEnd?.el) toEnd.el.style.transform = arrowTransform(l, -toDir.x, -toDir.y);
+      // Each end's lane pushes the middle stretch away from its own card.
+      const lane = spread?.from?.shared || spread?.to?.shared ? {
+        x: fromDir.x * fromSlot.lane + toDir.x * toSlot.lane,
+        y: fromDir.y * fromSlot.lane + toDir.y * toSlot.lane,
+      } : undefined;
+      points = routeElbow(start, p1, p2, end, boxes, lane);
 
       const bend = getBend(edge, fromDir, toDir, p1, p2);
       if (bend) {
@@ -309,11 +367,172 @@ export class LineTools {
     edge.path.display?.setAttribute("d", d);
 
     // Unless it's been moved, the label sits at bezier(0.5). Bend the control points so that lands on
-    // the middle of our line: B(0.5) = (from + 3·cp1 + 3·cp2 + to) / 8.
-    const mid = midpoint(points);
+    // the middle of our line (or wherever clears the labels next to it): B(0.5) = (from + 3·cp1 + 3·cp2 + to) / 8.
+    const mid = path === "elbow" ? this.placeLabel(edge, points) : pointAlong(points, 0.5);
     const cp = { x: (8 * mid.x - bezier.from.x - bezier.to.x) / 6, y: (8 * mid.y - bezier.from.y - bezier.to.y) / 6 };
     edge.bezier = { ...bezier, cp1: cp, cp2: cp, path: d };
     try { edge.labelElement?.render?.(); } catch {}
+  }
+
+  // ---------- lines sharing a side ----------
+
+  /** The edges with an end on this card. */
+  private edgesOf(canvas: AnyObj, node: AnyObj): AnyObj[] {
+    if (!canvas || !node) return [];
+    try {
+      const found = canvas.getEdgesForNode?.(node);
+      if (Array.isArray(found)) return found;
+    } catch {}
+    return this.getEdges(canvas).filter(e => e?.from?.node === node || e?.to?.node === node);
+  }
+
+  /** Redraw these lines (not ones being redrawn already). */
+  private redraw(edges: Iterable<AnyObj>) {
+    for (const edge of new Set(edges)) {
+      if (!edge || this.busy.has(edge)) continue;
+      try { edge.updatePath?.(); } catch {}
+    }
+  }
+
+  /** How much of `side` of this card lines may spread over (see `spreadSide`'s band). */
+  private spreadBand(node: AnyObj, side: Side): number {
+    if (isPointed(node, side)) return 0;
+    let shape: unknown;
+    try { shape = node?.getData?.()?.[SHAPE_KEY]; } catch {}
+    return typeof shape !== "string" || FLAT_SHAPES.has(shape) ? 1 : ROUNDED_BAND;
+  }
+
+  /** Where each line with an end on `side` of this card attaches, keyed `${edge.id}:${from|to}`. */
+  private sideSlots(canvas: AnyObj, node: AnyObj, side: Side): Map<string, SideSlot> | null {
+    const box: Box | undefined = node?.getBBox?.();
+    if (!box) return null;
+    const entries: Array<{ key: string; other: Point }> = [];
+    for (const e of this.edgesOf(canvas, node)) {
+      for (const [end, other] of [["from", "to"], ["to", "from"]] as const) {
+        const here = e?.[end];
+        const there = e?.[other];
+        if (here?.node !== node || here.side !== side || !SIDE_DIR[there?.side as Side]) continue;
+        const otherBox: Box | undefined = there.node?.getBBox?.();
+        if (!otherBox) continue;
+        entries.push({ key: `${e.id}:${end}`, other: sideMiddle(otherBox, there.side) });
+      }
+    }
+    if (entries.length < 2) return null;
+    return spreadSide(box, side, entries, this.spreadBand(node, side));
+  }
+
+  /**
+   * Where this line's ends go on their sides, when they share them with other
+   * lines. Lines whose place has changed because of this one (it moved, was
+   * added, or switched sides) are redrawn too.
+   */
+  private spreadEnds(edge: AnyObj, fromSide: Side, toSide: Side): { from: SpreadEnd | null; to: SpreadEnd | null } {
+    const canvas = edge.canvas;
+    const previous: { from: SpreadEnd | null; to: SpreadEnd | null } | undefined = edge[SPREAD];
+    const result: { from: SpreadEnd | null; to: SpreadEnd | null } = { from: null, to: null };
+    const stale: AnyObj[] = [];
+
+    for (const [end, side] of [["from", fromSide], ["to", toSide]] as const) {
+      const node = edge[end]?.node;
+      const slots = this.sideSlots(canvas, node, side);
+      const slot = slots?.get(`${edge.id}:${end}`) ?? { offset: 0, lane: 0 };
+      result[end] = { node, side, slot, shared: !!slots };
+
+      // Others on this side whose place doesn't match what they last drew.
+      for (const other of this.edgesOf(canvas, node)) {
+        if (other === edge) continue;
+        for (const otherEnd of ["from", "to"] as const) {
+          if (other[otherEnd]?.node !== node || other[otherEnd]?.side !== side) continue;
+          const want = slots?.get(`${other.id}:${otherEnd}`) ?? { offset: 0, lane: 0 };
+          const had: SpreadEnd | null | undefined = other[SPREAD]?.[otherEnd];
+          const hadSlot = had && had.node === node && had.side === side ? had.slot : { offset: 0, lane: 0 };
+          if (want.offset !== hadSlot.offset || want.lane !== hadSlot.lane) stale.push(other);
+        }
+      }
+      // This end moved to another side or card: close up the gap it left.
+      const before = previous?.[end];
+      if (before && (before.node !== node || before.side !== side)) {
+        stale.push(...this.edgesOf(canvas, before.node).filter(e => e !== edge));
+      }
+    }
+
+    edge[SPREAD] = result;
+    if (stale.length) this.afterReroute(edge, () => this.redraw(stale));
+    return result;
+  }
+
+  /**
+   * Put the line's label (if it's Obsidian's own, unmoved) where it doesn't
+   * cover the labels of lines it shares a card with. Lines are placed in
+   * order of id: each one keeps clear of the ones before it, and the ones
+   * after it are redrawn when it moves into their way (or out of it).
+   */
+  private placeLabel(edge: AnyObj, points: Point[]): Point {
+    const old: Box | null | undefined = edge[LABEL_BOX];
+    const text: unknown = edge.label;
+    let moved = false;
+    try { moved = !!(edge.unknownData ?? edge.getData?.())?.[LABEL_POS_KEY]; } catch {}
+    if (typeof text !== "string" || !text.trim() || moved) {
+      edge[LABEL_BOX] = null;
+      if (old) this.afterReroute(edge, () => this.redraw(this.laterNeighbours(edge)));
+      return pointAlong(points, 0.5);
+    }
+
+    const el = edge.labelElement?.wrapperEl?.firstElementChild as HTMLElement | null | undefined;
+    const size = {
+      w: el?.offsetWidth || Math.min(240, text.length * 7 + 16),
+      h: el?.offsetHeight || 24,
+    };
+    const id = String(edge.id ?? "");
+    const taken: Box[] = [];
+    for (const other of this.neighbours(edge)) {
+      const box: Box | null | undefined = other[LABEL_BOX];
+      if (box && String(other.id ?? "") < id) taken.push(box);
+    }
+    const spot = pickLabelSpot(points, size, taken);
+    const box: Box = {
+      minX: spot.point.x - size.w / 2, maxX: spot.point.x + size.w / 2,
+      minY: spot.point.y - size.h / 2, maxY: spot.point.y + size.h / 2,
+    };
+    edge[LABEL_BOX] = box;
+
+    if (!old || Math.abs(old.minX - box.minX) > 0.5 || Math.abs(old.minY - box.minY) > 0.5) {
+      const later = this.laterNeighbours(edge).filter(other => {
+        const theirs: Box | null | undefined = other[LABEL_BOX];
+        if (!theirs) return false;
+        const centre = { x: (theirs.minX + theirs.maxX) / 2, y: (theirs.minY + theirs.maxY) / 2 };
+        // Theirs was pushed aside (maybe by this one), or this one now lands near it.
+        return (other.path?.display && !nearMiddle(other, centre)) || boxesNear(theirs, box) || (old && boxesNear(theirs, old));
+      });
+      if (later.length) this.afterReroute(edge, () => this.redraw(later));
+    }
+    return spot.point;
+  }
+
+  /** Edges sharing a card with this one. */
+  private neighbours(edge: AnyObj): AnyObj[] {
+    const set = new Set([...this.edgesOf(edge.canvas, edge.from?.node), ...this.edgesOf(edge.canvas, edge.to?.node)]);
+    set.delete(edge);
+    return Array.from(set);
+  }
+
+  private laterNeighbours(edge: AnyObj): AnyObj[] {
+    const id = String(edge.id ?? "");
+    return this.neighbours(edge).filter(other => String(other.id ?? "") > id);
+  }
+
+  /** Drop what we remembered about this line's layout: it's no longer an elbow line. */
+  private forgetLayout(edge: AnyObj) {
+    delete edge[SPREAD];
+    delete edge[LABEL_BOX];
+  }
+
+  /** Run `fn` once this line is drawn, so the lines it redraws see where it is now. */
+  private pending = new Map<AnyObj, Array<() => void>>();
+  private afterReroute(edge: AnyObj, fn: () => void) {
+    const list = this.pending.get(edge);
+    if (list) list.push(fn);
+    else this.pending.set(edge, [fn]);
   }
 
   // ---------- dragging the bend ----------
@@ -595,18 +814,19 @@ function dedupe(points: Point[]): Point[] {
   return points.filter((p, i) => i === 0 || Math.hypot(p.x - points[i - 1].x, p.y - points[i - 1].y) > 0.01);
 }
 
-/** The point halfway along a polyline. */
-function midpoint(points: Point[]): Point {
-  const lengths = points.slice(1).map((p, i) => Math.hypot(p.x - points[i].x, p.y - points[i].y));
-  let remaining = lengths.reduce((sum, len) => sum + len, 0) / 2;
-  for (let i = 0; i < lengths.length; i++) {
-    if (remaining <= lengths[i] && lengths[i] > 0) {
-      const t = remaining / lengths[i];
-      return { x: points[i].x + (points[i + 1].x - points[i].x) * t, y: points[i].y + (points[i + 1].y - points[i].y) * t };
-    }
-    remaining -= lengths[i];
-  }
-  return points[points.length - 1];
+/** Is the label at `centre` sitting at the middle of this line (where it goes when nothing is in its way)? */
+function nearMiddle(edge: AnyObj, centre: Point): boolean {
+  try {
+    const path = edge.path.display as SVGPathElement;
+    const total = path.getTotalLength();
+    const p = path.getPointAtLength(total / 2);
+    return Math.hypot(p.x - centre.x, p.y - centre.y) < 1;
+  } catch { return true; }
+}
+
+/** Do these boxes overlap, or nearly? */
+function boxesNear(a: Box, b: Box, pad = 8): boolean {
+  return a.minX - pad < b.maxX && b.minX - pad < a.maxX && a.minY - pad < b.maxY && b.minY - pad < a.maxY;
 }
 
 function round(n: number): number {
