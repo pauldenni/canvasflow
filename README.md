@@ -5,7 +5,7 @@ CanvasFlow is an Obsidian plugin for flowcharts on Canvas. Edit Mermaid flowchar
 - **Make flowcharts with AI:** an agent skill teaches Claude and other AI assistants to build CanvasFlow canvases and Mermaid flowcharts from a plain-language description, and to edit the ones you have without breaking them.
 - **Mermaid, both ways:** a live code panel beside the canvas, visual editing of the Mermaid blocks in your notes, and copying or adding flowcharts as code.
 - **Diagramming tools:** 28 shapes, line styles (dashed, dotted, thickness, straight and elbow lines), movable line labels, text formatting and card locking.
-- **Focus mode:** glide between cards and center the one you click, for walking through a diagram.
+- **CanvasFlow Focus:** glide between cards and center the one you click, for walking through a diagram.
 - **Built on Obsidian's own features:** no new file format and no separate editor. Canvases stay standard `.canvas` files, and Mermaid stays in standard code blocks that Obsidian draws itself.
 
 ## Make flowcharts with AI
@@ -168,7 +168,7 @@ Select a text card and use the extra buttons in its action bar:
 - **Align**: left, center or right.
 - **Bold** and **Italic**: toggle for the whole card.
 
-Formatting applies to text cards only (not notes, images or links) and works whether or not CanvasFlow mode is on. With several cards selected, it applies to all of the selected text cards. It is saved in the `.canvas` file as a `canvasflowText` field on each card, so it survives reloads, copy/paste and undo. Other apps that open the file ignore the field and show plain text.
+Formatting applies to text cards only (not notes, images or links) and works whether or not CanvasFlow Focus is on. With several cards selected, it applies to all of the selected text cards. It is saved in the `.canvas` file as a `canvasflowText` field on each card, so it survives reloads, copy/paste and undo. Other apps that open the file ignore the field and show plain text.
 
 You can turn the buttons off in settings under "Card text formatting".
 
@@ -183,12 +183,12 @@ Select any card (text, note, image, link or group) and click the lock button in 
 
 Dragging a selection that includes locked cards moves only the unlocked ones. Click the lock button again to unlock. Undo and redo work as usual. Like formatting, the lock is saved in the `.canvas` file (`canvasflowLocked`).
 
-## CanvasFlow mode
+## CanvasFlow Focus
 
-- Toggle CanvasFlow mode with the ribbon icon or the "Toggle CanvasFlow Mode" command.
+- Turn CanvasFlow Focus on and off with the ribbon icon or the "Toggle CanvasFlow Focus" command. It only changes how clicking a card moves the view: shapes, line styles and the other CanvasFlow tools work whether it's on or off.
 - Click a card to zoom in and center it, from any zoom level. Set how much of the screen it fills under "Focused card size" in settings.
-- Pan and zoom the canvas freely, the same as outside CanvasFlow mode. Dragging a card doesn't focus it.
-- Click another card to glide to it. Press Escape, or use the floating "Back to canvas" button, to leave focus and zoom out to show every card. CanvasFlow mode stays on. Clicking the blank canvas does nothing. Delete or Backspace deletes the selected card as usual, and you stay where you are.
+- Pan and zoom the canvas freely, the same as with CanvasFlow Focus off. Dragging a card doesn't focus it.
+- Click another card to glide to it. Press Escape, or use the floating "Back to canvas" button, to leave focus and zoom out to show every card. CanvasFlow Focus stays on. Clicking the blank canvas does nothing. Delete or Backspace deletes the selected card as usual, and you stay where you are.
 - Run "Show CanvasFlow diagnostics" to inspect your local Obsidian Canvas internals.
 
 ## Install for local testing
@@ -215,7 +215,7 @@ If you keep the code somewhere else, the build can copy the plugin into your vau
 
 ## Commands
 
-- Toggle CanvasFlow Mode
+- Toggle CanvasFlow Focus
 - Focus selected Canvas card
 - Back to canvas (exit focus)
 - Show CanvasFlow diagnostics

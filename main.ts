@@ -72,13 +72,13 @@ export default class CanvasFlowPlugin extends Plugin {
     this.applyLabelScaling();
     this.register(() => document.body.classList.remove(LABELS_ZOOM_CLASS));
 
-    this.addRibbonIcon("focus", "Toggle CanvasFlow", () => {
+    this.addRibbonIcon("focus", "Toggle CanvasFlow Focus", () => {
       this.toggleFlowMode();
     });
 
     this.addCommand({
       id: "toggle-canvasflow",
-      name: "Toggle CanvasFlow Mode",
+      name: "Toggle CanvasFlow Focus",
       callback: () => this.toggleFlowMode(),
     });
 
@@ -176,7 +176,7 @@ export default class CanvasFlowPlugin extends Plugin {
     this.flowEnabled = true;
     document.body.classList.add("canvasflow-enabled");
     this.updateStatusPill();
-    new Notice("CanvasFlow enabled");
+    new Notice("CanvasFlow Focus on");
   }
 
   private disableFlowMode() {
@@ -186,7 +186,7 @@ export default class CanvasFlowPlugin extends Plugin {
     this.removeStatusPill();
     this.removeBackButton();
     this.returnView = null;
-    new Notice("CanvasFlow disabled");
+    new Notice("CanvasFlow Focus off");
   }
 
   private getActiveCanvasView(): CanvasView | null {
@@ -491,7 +491,7 @@ export default class CanvasFlowPlugin extends Plugin {
     }
 
     const focused = this.focusedNodeEl ? " • focused" : "";
-    this.statusEl.textContent = `CanvasFlow${focused}`;
+    this.statusEl.textContent = `CanvasFlow Focus${focused}`;
   }
 
   private removeStatusPill() {
@@ -724,7 +724,7 @@ class CanvasFlowSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("Card text formatting")
-      .setDesc("Adds align, bold, italic and shape buttons to the action bar when you select a text card. Works whether or not CanvasFlow mode is on. The lock button and the Add shape button at the bottom of the canvas are always shown.")
+      .setDesc("Adds align, bold, italic and shape buttons to the action bar when you select a text card. Works whether or not CanvasFlow Focus is on. The lock button and the Add shape button at the bottom of the canvas are always shown.")
       .addToggle(toggle => toggle
         .setValue(this.plugin.settings.showCardFormatting)
         .onChange(async value => {
@@ -745,8 +745,8 @@ class CanvasFlowSettingTab extends PluginSettingTab {
         }));
 
     new Setting(containerEl)
-      .setName("Enable by default")
-      .setDesc("Automatically enable CanvasFlow when Obsidian starts.")
+      .setName("Turn on CanvasFlow Focus at startup")
+      .setDesc("Turn on CanvasFlow Focus automatically when Obsidian starts.")
       .addToggle(toggle => toggle
         .setValue(this.plugin.settings.enabledByDefault)
         .onChange(async value => {
@@ -756,7 +756,7 @@ class CanvasFlowSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("Focus card on click")
-      .setDesc("Clicking a Canvas card automatically brings it into focus while CanvasFlow is enabled.")
+      .setDesc("Clicking a Canvas card automatically brings it into focus while CanvasFlow Focus is on.")
       .addToggle(toggle => toggle
         .setValue(this.plugin.settings.focusCardOnClick)
         .onChange(async value => {
@@ -766,7 +766,7 @@ class CanvasFlowSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("Focused card size")
-      .setDesc("How much of the screen a card fills when you click it in CanvasFlow mode. Small cards stop growing at 200% zoom.")
+      .setDesc("How much of the screen a card fills when you click it with CanvasFlow Focus on. Small cards stop growing at 200% zoom.")
       .addSlider(slider => slider
         .setLimits(20, 90, 5)
         .setValue(this.plugin.settings.focusSize)
@@ -778,7 +778,7 @@ class CanvasFlowSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("Show status pill")
-      .setDesc("Show a small CanvasFlow indicator while enabled.")
+      .setDesc("Show a small CanvasFlow Focus indicator while it's on.")
       .addToggle(toggle => toggle
         .setValue(this.plugin.settings.showStatusPill)
         .onChange(async value => {
