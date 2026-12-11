@@ -1,6 +1,7 @@
 import { Menu, Notice, Plugin, setIcon, setTooltip } from "obsidian";
 import { SHAPES, SHAPES_BY_ID, SHAPE_KEY, SHAPE_STROKE, ShapeDef, buildShapeIcon, buildShapeSvg, drawShape } from "./shapeGeometry";
 import { LineStyle, LineTools, showStrokeMenu } from "./lineTools";
+import { clearCanvasFlowMarks } from "./cleanup";
 
 /**
  * Extra tools in the Obsidian Canvas card action bar:
@@ -82,6 +83,7 @@ export class CardTools {
 
   load() {
     this.plugin.register(() => this.closePicker?.());
+    this.plugin.register(() => this.cleanUp());
     const { workspace } = this.plugin.app;
     const sweep = () => this.attachToOpenCanvases();
     workspace.onLayoutReady(sweep);
@@ -96,6 +98,37 @@ export class CardTools {
       this.applyAll(canvas);
       try { canvas.menu?.render?.(); } catch {}
     }
+  }
+
+  /**
+   * The plugin is being turned off: take shapes, styling and buttons off every
+   * open canvas, so it looks the way it does without CanvasFlow straight away
+   * instead of after it's reopened.
+   */
+  private cleanUp() {
+    const leaves = this.plugin.app.workspace.getLeavesOfType("canvas");
+    const canvases: AnyObj[] = [];
+    for (const leaf of leaves) {
+      const view = leaf.view as AnyObj;
+      const canvas = view?.canvas;
+      if (canvas) canvases.push(canvas);
+      for (const node of canvas?.nodes instanceof Map ? canvas.nodes.values() : []) {
+        node[NODE_SHAPE] = undefined;
+        node[NODE_SHAPE_KEY] = undefined;
+      }
+      clearCanvasFlowMarks(view?.containerEl);
+    }
+    // Redraw once every patched method has been restored (they're restored by
+    // other unload callbacks, which may run after this one), so lines go back
+    // to Obsidian's own curves and arrowheads, and the action bar to its own buttons.
+    window.setTimeout(() => {
+      for (const canvas of canvases) {
+        for (const edge of canvas.edges instanceof Map ? canvas.edges.values() : []) {
+          try { edge.render?.(); } catch {}
+        }
+        try { canvas.menu?.render?.(); } catch {}
+      }
+    }, 0);
   }
 
   private getOpenCanvases(): AnyObj[] {
