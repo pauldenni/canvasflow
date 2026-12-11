@@ -3,7 +3,7 @@
 CanvasFlow is an Obsidian plugin for flowcharts on Canvas. Edit Mermaid flowcharts by drawing them on Canvas, and turn any canvas flowchart into Mermaid code. Switch seamlessly between writing Mermaid code and editing directly on the canvas. It builds on what Obsidian already has: your flowcharts are ordinary Canvas files and ordinary Mermaid code blocks in your notes, so they keep working anywhere Obsidian does, with or without the plugin. And it comes with an agent skill, so you can describe a flowchart in plain language and have your AI assistant draw it for you.
 
 - **Make flowcharts with AI:** an agent skill teaches Claude and other AI assistants to build CanvasFlow canvases and Mermaid flowcharts from a plain-language description, and to edit the ones you have without breaking them.
-- **Mermaid, both ways:** a live code panel beside the canvas, visual editing of the Mermaid blocks in your notes, and copying or adding flowcharts as code.
+- **Mermaid, both ways:** a live code panel beside the canvas, visual editing of the Mermaid blocks in your notes, and copying or adding diagrams as code. Flowcharts, state diagrams, mindmaps, ER diagrams and class diagrams all work (see [Diagram types](#diagram-types)).
 - **Diagramming tools:** 28 shapes, line styles (dashed, dotted, thickness, straight and elbow lines), movable line labels, text formatting and card locking.
 - **CanvasFlow Focus:** glide between cards and center the one you click, for walking through a diagram.
 - **Built on Obsidian's own features:** no new file format and no separate editor. Canvases stay standard `.canvas` files, and Mermaid stays in standard code blocks that Obsidian draws itself.
@@ -42,7 +42,7 @@ To try it out, [`skill/testing`](skill/testing) has a ready-made test vault and 
 
 ## Mermaid code panel
 
-See the canvas you're working on as Mermaid flowchart code, live in both directions, in the right sidebar.
+See the canvas you're working on as Mermaid code, live in both directions, in the right sidebar. A canvas made from a state diagram, mindmap, ER diagram or class diagram is shown as that kind of code; any other canvas as a flowchart.
 
 Click the **Open Mermaid code panel** button (`</>`) at the end of the bar at the bottom of the canvas, or run **Open Mermaid code panel** from the command palette. The panel follows whichever canvas you're working in.
 
@@ -65,15 +65,15 @@ Things to know:
 - Moving a card between subgraphs in the code, or changing the chart's direction (`TD`, `LR`), doesn't move cards that are already on the canvas. Drag them on the canvas instead.
 - What the code can't show (card positions and sizes, line bends, extra labels on a line, shapes Mermaid has no match for) is left alone when you edit the code.
 
-## Edit a note's Mermaid flowchart as a canvas
+## Edit a note's Mermaid diagram as a canvas
 
-Turn a `mermaid` flowchart in a note into a canvas you can draw on, with the note kept up to date.
+Turn a `mermaid` diagram in a note (a flowchart, state diagram, mindmap, ER diagram or class diagram) into a canvas you can draw on, with the note kept up to date.
 
 The quickest way: in live preview, hover over the drawn chart in the note and click the **Edit as a canvas** button that appears at its top right, next to Obsidian's own "edit this block" button. Like that button, it isn't shown in reading view.
 
 You can also click inside the Mermaid code and either run **Edit Mermaid block as a canvas** from the command palette, or right-click and choose it from the menu.
 
-The first time, CanvasFlow makes a canvas file next to the note, named after it (`My note flowchart.canvas`), lays the chart out on it and opens it beside the note. After that the same canvas opens again, with your layout.
+The first time, CanvasFlow makes a canvas file next to the note, named after it and the kind of diagram (`My note flowchart.canvas`, `My note mindmap.canvas`), lays the chart out on it and opens it beside the note. After that the same canvas opens again, with your layout.
 
 The note and the canvas then follow each other, a couple of seconds after either one saves:
 
@@ -85,37 +85,52 @@ Things to know:
 - The block gets one extra comment line, `%% CanvasFlow link ...`. Mermaid ignores it, and it's how the block and its canvas find each other, even after you rename or move either file. Delete that line to cut the tie.
 - The first time you change the canvas, the block is rewritten in CanvasFlow's own layout, so your comments and the order of your lines aren't kept. Until then your code stays as you wrote it.
 - Code that can't be read is never applied to the canvas. Deleting most of the code doesn't empty the canvas either; run the command again if you really mean to replace the chart.
-- Only flowcharts (`flowchart` or `graph`) can be edited this way.
+- Only the [diagram types](#diagram-types) CanvasFlow knows can be edited this way.
 
-## Add a Mermaid flowchart
+## Add a Mermaid diagram
 
-Turn Mermaid flowchart code into shapes, groups and lines on the canvas that you can then move and edit like any others.
+Turn Mermaid code into shapes, groups and lines on the canvas that you can then move and edit like any others.
 
-Open the command palette and run **Add Mermaid flowchart to canvas**. Paste or type the code in the box (it starts with what's on your clipboard, if that's a flowchart) and click **Add to canvas**, or press Cmd/Ctrl+Enter. A pasted `mermaid` code block from a note works as it is.
+Open the command palette and run **Add Mermaid diagram to canvas**. Paste or type the code in the box (it starts with what's on your clipboard, if that's Mermaid code CanvasFlow can read) and click **Add to canvas**, or press Cmd/Ctrl+Enter. A pasted `mermaid` code block from a note works as it is.
 
 The chart is laid out for you, in the direction the code asks for (`TD`, `LR` and so on), and added in the middle of the view. If that would put it on top of cards you already have, it goes to the right of them. The new cards are selected, so you can drag the whole chart somewhere else straight away.
 
-What carries over:
+What carries over from a flowchart (for the other kinds, see [Diagram types](#diagram-types)):
 
 - **Nodes**: as shapes, with their text. Mermaid's shapes map onto the matching CanvasFlow shape; ones with no match become rectangles.
 - **Subgraphs**: as groups, including subgraphs inside subgraphs.
 - **Lines**: arrowheads, dotted and thick lines, and labels. A line that runs back against the chart's direction loops round the side.
 - **Colors and outlines**: from `style`, `classDef`, `class`, `:::` and `linkStyle`. Stroke color (or fill, when there's no stroke) becomes the card or line color.
 
-Only flowcharts (`flowchart` or `graph`) can be added; sequence diagrams and other chart types can't. If the code can't be read, the box stays open and says which line is wrong. `click` actions, icons and Mermaid's circle and cross line ends aren't supported: circle and cross ends become arrows.
+Sequence diagrams, Gantt charts, pie charts and other chart types can't be added. If the code can't be read, the box stays open and says which line is wrong. `click` actions, icons and Mermaid's circle and cross line ends aren't supported: circle and cross ends become arrows.
+
+## Diagram types
+
+Besides flowcharts, CanvasFlow reads and writes four more kinds of Mermaid diagram. Each comes onto the canvas as cards and lines you can move and edit, and goes back to the same kind of code: in the code panel, when you copy a canvas, and in a note linked to a canvas. Each card remembers the kind of diagram it came from, so you can add cards by hand and they're written as part of it.
+
+- **State diagrams** (`stateDiagram-v2`): states are cards, transitions are arrows with their labels, and composite states are groups. The start and end dots (`[*]`) are small circles, the end dot with a thick ring, a `<<choice>>` is a small diamond, a `<<fork>>` or `<<join>>` is a thin bar, and a note is a brace card joined to its state by a dotted line. Drawing by hand, an empty circle is a start dot (or an end dot when lines only arrive at it) and an empty diamond is a choice. Colors from `classDef` carry over; Mermaid can't color transitions.
+- **Mindmaps** (`mindmap`): each idea is a card, laid out with the root in the middle and its branches spread to both sides. Mermaid's shapes (square, rounded, circle, bang, cloud, hexagon) map to rectangle, rounded rectangle, circle, star, cloud and hexagon, and icons (`::icon(...)`) are kept. The root is the card with the most lines, unless it came from code. Mermaid can't color a mindmap, so colors and groups stay on the canvas only.
+- **ER diagrams** (`erDiagram`): an entity is a card with its name in bold and one attribute per line (`` `string name PK` ``). A relationship is a line with its name in the middle and, beside the line at each end, how many: `1`, `0..1`, `1..*` or `0..*`. Words like "many" or "one or more" work too. A dashed line is a non-identifying relationship (`..`). Renaming a card renames the entity.
+- **Class diagrams** (`classDiagram`): a class is a card with its name in bold and one line per annotation and member (`` `+eat(food) bool` ``). Namespaces are groups. A relationship is a line with an arrowhead where the code has one, dashed for `..`, its label in the middle and cardinalities at the ends. A canvas line can only end in an arrow, so the kind of head (inheritance, composition, aggregation) is saved on the line and written back; a plain arrow you draw is an association. A note is a brace card joined to its class.
+
+Things to know:
+
+- A canvas is written as the kind of diagram most of its cards came from. A canvas you drew yourself is a flowchart.
+- An ER or class card's lines are in backticks so Obsidian shows them as written. Keep the name on the first line, in bold.
+- Mermaid's state diagrams, mindmaps, ER and class diagrams can't color lines, and only state diagrams can color cards, so those colors are kept on the canvas but not in the code.
 
 ## Copy as Mermaid
 
-Turn a canvas into a [Mermaid](https://mermaid.js.org) flowchart you can paste into a note, GitHub or mermaid.live. There are two ways to copy:
+Turn a canvas into [Mermaid](https://mermaid.js.org) code you can paste into a note, GitHub or mermaid.live. There are two ways to copy:
 
-- **Copy as Mermaid**: the flowchart code on its own.
+- **Copy as Mermaid**: the code on its own.
 - **Copy as Mermaid code block (for notes)**: the same, wrapped in a `mermaid` code block, ready to paste into a note.
 
 Select the cards you want and click one of the two copy buttons in the action bar above the selection, next to the lock button. Or open the command palette and run **Copy canvas as Mermaid** or **Copy canvas as Mermaid code block (for notes)**.
 
 With cards selected, only those cards and the lines between them are copied. With nothing selected, the commands copy the whole canvas.
 
-What carries over:
+What carries over from a flowchart canvas (other kinds are written as their own kind of code: see [Diagram types](#diagram-types)):
 
 - **Cards**: text cards with their text, notes with their file name, links with their address.
 - **Shapes**: rectangle, rounded rectangle, circle, diamond, triangle, inverted triangle, parallelogram, trapezoid, hexagon, predefined process, document, documents, both cylinders, stored data, display, paper tape and both brace notes. Shapes Mermaid has no match for (star, cloud, the arrows, octagon, speech bubble) become rectangles.
@@ -147,7 +162,9 @@ Select one or more lines and use the **Line style** button in the action bar to 
 
 The button in the bar at the bottom of the canvas switches every line on that canvas between **curved** (Obsidian's default), **straight** and **elbow** (right-angled) lines.
 
-On an elbow line that joins two left or right sides, or two top or bottom sides, drag the middle stretch to move where the line bends. The ends stay on the middle of their sides, and the bend snaps to halfway when you get close. Lines that turn only once (out of a side and into a top, say) have no middle stretch to move.
+On an elbow line that joins two left or right sides, or two top or bottom sides, drag the middle stretch to move where the line bends. The ends stay where they are on their sides, and the bend snaps to halfway when you get close. Lines that turn only once (out of a side and into a top, say) have no middle stretch to move.
+
+When several elbow lines leave or enter the same side of a card, they're spread out along that side, in the order that keeps them from crossing, and each turns at its own place so no two run on top of each other. Their labels move along their lines if they would otherwise cover each other (unless you've moved a label yourself).
 
 Line styles and bends are saved on each line, and the line shape is saved with the canvas, all in the `.canvas` file. Undo works as usual. Without CanvasFlow, Obsidian shows the lines as plain curves.
 
@@ -221,7 +238,7 @@ If you keep the code somewhere else, the build can copy the plugin into your vau
 - Show CanvasFlow diagnostics
 - Copy canvas as Mermaid
 - Copy canvas as Mermaid code block (for notes)
-- Add Mermaid flowchart to canvas
+- Add Mermaid diagram to canvas
 - Open Mermaid code panel
 - Edit Mermaid block as a canvas (in a note, with the cursor in a Mermaid block)
 

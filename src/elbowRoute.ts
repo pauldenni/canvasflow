@@ -70,15 +70,176 @@ export function alignFacingEnds(
   return { from: move(from.point), to: move(to.point) };
 }
 
+// ---------- several lines on one side of a card ----------
+
+/** Lines sharing a side are spread this far apart at most. */
+const SPREAD_MAX = 40;
+/** Keep spread ends this far from the side's corners. */
+const SPREAD_CORNER = 16;
+/** How far apart the middle stretches of lines sharing a side are moved. */
+const LANE_STEP = 12;
+
+/** Which way is "along" a side: left to right for top and bottom, top to bottom for left and right. */
+export function alongSide(side: Side): Point {
+  return side === "top" || side === "bottom" ? { x: 1, y: 0 } : { x: 0, y: 1 };
+}
+
+/** The middle of one side of a box. */
+export function sideMiddle(box: Box, side: Side): Point {
+  const cx = (box.minX + box.maxX) / 2;
+  const cy = (box.minY + box.maxY) / 2;
+  switch (side) {
+    case "top": return { x: cx, y: box.minY };
+    case "bottom": return { x: cx, y: box.maxY };
+    case "left": return { x: box.minX, y: cy };
+    case "right": return { x: box.maxX, y: cy };
+  }
+}
+
+export interface SideSlot {
+  /** How far along the side (see `alongSide`) from its middle the line attaches. */
+  offset: number;
+  /**
+   * How far out from the card to move this line's middle stretch, so lines
+   * that come in from the same direction turn at different places instead
+   * of running on top of each other. 0 for a line on its own.
+   */
+  lane: number;
+}
+
+/**
+ * Spread the lines that attach to one side of a card evenly along it.
+ *
+ * They're ordered by where their other end is, sweeping around the side
+ * from one end to the other, so that lines don't cross each other on the
+ * way in: a line coming from the far left takes the leftmost place, one
+ * from straight ahead takes the middle.
+ *
+ * @param entries  one per line end on this side: a key, and where the line's other end is
+ * @param band     the share of the side that may be used: 1 for a flat side,
+ *                 less for a rounded one, 0 to keep every line in the middle
+ */
+export function spreadSide(
+  box: Box,
+  side: Side,
+  entries: Array<{ key: string; other: Point }>,
+  band = 1,
+): Map<string, SideSlot> {
+  const slots = new Map<string, SideSlot>();
+  const n = entries.length;
+  const t = alongSide(side);
+  const normal = SIDE_DIR[side];
+  const middle = sideMiddle(box, side);
+
+  const angle = (other: Point) => {
+    const vx = other.x - middle.x;
+    const vy = other.y - middle.y;
+    // 0 straight along the side backwards, π/2 straight out, π along it forwards.
+    let a = Math.atan2(vx * normal.x + vy * normal.y, -(vx * t.x + vy * t.y));
+    // Behind the side: keep them past the ends of the sweep, on their own side.
+    if (a < -Math.PI / 2) a += 2 * Math.PI;
+    return a;
+  };
+  const sorted = entries
+    .map(entry => ({ ...entry, angle: angle(entry.other) }))
+    .sort((p, q) => p.angle - q.angle || (p.key < q.key ? -1 : p.key > q.key ? 1 : 0));
+
+  const length = side === "top" || side === "bottom" ? box.maxX - box.minX : box.maxY - box.minY;
+  const usable = Math.max(0, Math.min(length - 2 * SPREAD_CORNER, length * band));
+  const spacing = n > 1 ? Math.min(SPREAD_MAX, usable / (n - 1)) : 0;
+  const offsets = sorted.map((_, i) => (i - (n - 1) / 2) * spacing);
+
+  // Lines coming in from the same direction: the one with the farther place
+  // along the side turns farther out, so each one's turn clears the others.
+  const middleT = middle.x * t.x + middle.y * t.y;
+  const fromBefore: number[] = [];
+  const fromAfter: number[] = [];
+  sorted.forEach((entry, i) => {
+    const otherT = entry.other.x * t.x + entry.other.y * t.y;
+    const slotT = middleT + offsets[i];
+    if (otherT < slotT - 0.5) fromBefore.push(i);
+    else if (otherT > slotT + 0.5) fromAfter.push(i);
+  });
+  fromAfter.reverse();
+  const lanes = new Array<number>(n).fill(0);
+  for (const group of [fromBefore, fromAfter]) {
+    if (spacing <= 0) break;
+    group.forEach((i, rank) => { lanes[i] = (rank - (group.length - 1) / 2) * LANE_STEP; });
+  }
+
+  sorted.forEach((entry, i) => slots.set(entry.key, { offset: round2(offsets[i]), lane: round2(lanes[i]) }));
+  return slots;
+}
+
+/**
+ * Where along a line to put its label (a fraction of its length) so it
+ * doesn't sit on top of the labels in `taken`: the middle if that's clear,
+ * otherwise the nearest clear spot, otherwise the least crowded one.
+ *
+ * @param size  the label's width and height
+ * @param taken the boxes of labels already placed
+ */
+export function pickLabelSpot(points: Point[], size: { w: number; h: number }, taken: Box[]): { at: number; point: Point } {
+  const PAD = 4;
+  const boxAt = (p: Point): Box => ({
+    minX: p.x - size.w / 2 - PAD, maxX: p.x + size.w / 2 + PAD,
+    minY: p.y - size.h / 2 - PAD, maxY: p.y + size.h / 2 + PAD,
+  });
+  const overlap = (a: Box, b: Box) =>
+    Math.max(0, Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX)) *
+    Math.max(0, Math.min(a.maxY, b.maxY) - Math.max(a.minY, b.minY));
+
+  let best = { at: 0.5, point: pointAlong(points, 0.5) };
+  if (!taken.length) return best;
+  let bestOverlap = Infinity;
+  for (const at of [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82]) {
+    const point = pointAlong(points, at);
+    const box = boxAt(point);
+    const total = taken.reduce((sum, other) => sum + overlap(box, other), 0);
+    if (total < 0.01) return { at, point };
+    if (total < bestOverlap - 0.01) {
+      bestOverlap = total;
+      best = { at, point };
+    }
+  }
+  return best;
+}
+
+/** The point a fraction `at` of the way along a polyline. */
+export function pointAlong(points: Point[], at: number): Point {
+  const lengths = points.slice(1).map((p, i) => Math.hypot(p.x - points[i].x, p.y - points[i].y));
+  let remaining = lengths.reduce((sum, len) => sum + len, 0) * Math.max(0, Math.min(1, at));
+  for (let i = 0; i < lengths.length; i++) {
+    if (remaining <= lengths[i] && lengths[i] > 0) {
+      const f = remaining / lengths[i];
+      return { x: points[i].x + (points[i + 1].x - points[i].x) * f, y: points[i].y + (points[i + 1].y - points[i].y) * f };
+    }
+    remaining -= lengths[i];
+  }
+  return points[points.length - 1];
+}
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+// ---------- routing ----------
+
 /**
  * @param start  where the line starts (on the card, or at the arrowhead gap)
  * @param p1     the end of the lead out of the first card
  * @param p2     the end of the lead out of the second card
  * @param end    where the line ends
+ * @param lane   for a line sharing a side with others: how far to move the
+ *               middle stretch of a Z-shaped route off the halfway point, on
+ *               each axis (see `SideSlot.lane`); it stays between the two
+ *               leads. Left out, a line takes the simplest route as before.
  */
-export function routeElbow(start: Point, p1: Point, p2: Point, end: Point, boxes: Box[]): Point[] {
-  const xs = [p1.x, p2.x, (p1.x + p2.x) / 2];
-  const ys = [p1.y, p2.y, (p1.y + p2.y) / 2];
+export function routeElbow(start: Point, p1: Point, p2: Point, end: Point, boxes: Box[], lane?: Point): Point[] {
+  const shifted = (a: number, b: number, by = 0) =>
+    Math.min(Math.max(a, b), Math.max(Math.min(a, b), (a + b) / 2 + by));
+  const xs = [p1.x, p2.x, shifted(p1.x, p2.x, lane?.x)];
+  const ys = [p1.y, p2.y, shifted(p1.y, p2.y, lane?.y)];
 
   // Clear-of-the-cards lanes, for routes that have to go around.
   const MARGIN = 24;
@@ -87,10 +248,14 @@ export function routeElbow(start: Point, p1: Point, p2: Point, end: Point, boxes
     ys.push(box.minY - MARGIN, box.maxY + MARGIN);
   }
 
-  const middles: Point[][] = [
-    [{ x: p2.x, y: p1.y }],
-    [{ x: p1.x, y: p2.y }],
-  ];
+  const middles: Point[][] = [];
+  // A line sharing a side with others tries its own lane first, so that when
+  // routes tie it turns there instead of where the others do.
+  if (lane) {
+    middles.push([{ x: p1.x, y: ys[2] }, { x: p2.x, y: ys[2] }]);
+    middles.push([{ x: xs[2], y: p1.y }, { x: xs[2], y: p2.y }]);
+  }
+  middles.push([{ x: p2.x, y: p1.y }], [{ x: p1.x, y: p2.y }]);
   for (const x of xs) middles.push([{ x, y: p1.y }, { x, y: p2.y }]);
   for (const y of ys) middles.push([{ x: p1.x, y }, { x: p2.x, y }]);
   // Around a card: out to a lane, across, and back in.

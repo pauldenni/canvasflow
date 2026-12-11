@@ -1,6 +1,6 @@
 /**
  * The Mermaid code panel: a sidebar view showing the canvas you're working on
- * as Mermaid flowchart code, live in both directions.
+ * as Mermaid code (a flowchart or a state diagram), live in both directions.
  *
  * - Draw on the canvas and the code updates.
  * - Edit the code and the canvas updates, a moment after you stop typing.
@@ -13,7 +13,7 @@
  */
 
 import { ItemView, Notice, TFile, WorkspaceLeaf, debounce, setIcon, setTooltip } from "obsidian";
-import { canvasToMermaid } from "./mermaidExport";
+import { canvasToMermaid } from "./mermaidDiagrams";
 import { syncCanvasFromMermaid } from "./mermaidSync";
 
 type AnyObj = any;

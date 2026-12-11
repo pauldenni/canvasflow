@@ -28,6 +28,9 @@ WIDTHS = {1, 2, 4, 6}
 LINE_PATHS = {"curved", "straight", "elbow"}
 ALIGNS = {"left", "center", "right"}
 MERMAID_ID = re.compile(r"^[\w]+(?:[-.][\w]+)*$", re.UNICODE)
+DIAGRAMS = {"flowchart", "state", "mindmap", "er", "class"}
+STATE_ROLES = {"start", "end", "choice", "fork", "join", "note"}
+CLASS_HEADS = {"triangle", "composition", "aggregation", "arrow", "lollipop"}
 MERMAID_RESERVED = {
     "end", "subgraph", "graph", "flowchart", "style", "class", "classdef",
     "linkstyle", "click", "direction", "default", "call", "href",
@@ -71,6 +74,7 @@ def check(path):
     ids = set()
     by_id = {}
     mermaid_ids = {}
+    roots = []
 
     def check_color(where, value):
         if value is not None and not (value in PRESET_COLORS or (isinstance(value, str) and HEX_COLOR.match(value))):
@@ -167,6 +171,26 @@ def check(path):
                 warn(f"{where}: canvasflowMermaidId {mid!r} is also on node {mermaid_ids[mid]!r}; only one keeps it")
             else:
                 mermaid_ids[mid] = nid
+        diagram = node.get("canvasflowDiagram")
+        if diagram is not None and diagram not in DIAGRAMS:
+            err(f"{where}: canvasflowDiagram must be one of {sorted(DIAGRAMS)}, not {diagram!r}")
+        role = node.get("canvasflowState")
+        if role is not None:
+            if role not in STATE_ROLES:
+                err(f"{where}: canvasflowState must be one of {sorted(STATE_ROLES)}, not {role!r}")
+            elif role in ("start", "end", "choice", "fork", "join") and str(node.get("text", "")).strip():
+                warn(f"{where}: a {role} card in a state diagram has no text; its text is dropped from the Mermaid code")
+        if "canvasflowMindmapRoot" in node:
+            if node["canvasflowMindmapRoot"] is not True:
+                err(f"{where}: canvasflowMindmapRoot must be true (leave it out on other cards)")
+            elif roots:
+                err(f"{where}: canvasflowMindmapRoot is also on node {roots[0]!r}; a mindmap has one root")
+            else:
+                roots.append(nid)
+        if "canvasflowIcon" in node and not isinstance(node["canvasflowIcon"], str):
+            err(f"{where}: canvasflowIcon must be a string such as \"fa fa-book\"")
+        if "canvasflowNote" in node and node["canvasflowNote"] is not True:
+            err(f"{where}: canvasflowNote must be true (leave it out on other cards)")
 
     edge_ids = set()
     for i, edge in enumerate(edges):
@@ -197,6 +221,16 @@ def check(path):
             err(f"{where}: label must be a string")
         if "canvasflowLine" in edge:
             check_stroke(where, "canvasflowLine", edge["canvasflowLine"])
+        if "canvasflowClassEnds" in edge:
+            heads = edge["canvasflowClassEnds"]
+            if not isinstance(heads, dict) or set(heads) - {"from", "to"}:
+                err(f'{where}: canvasflowClassEnds must be {{"from": ..., "to": ...}}')
+            else:
+                for end, head in heads.items():
+                    if head not in CLASS_HEADS:
+                        err(f"{where}: canvasflowClassEnds.{end} must be one of {sorted(CLASS_HEADS)}")
+                    elif (edge.get("fromEnd") if end == "from" else edge.get("toEnd", "arrow")) != "arrow":
+                        warn(f"{where}: canvasflowClassEnds.{end} is ignored, since that end of the line has no arrow")
         if "canvasflowLabelPos" in edge:
             check_label_pos(f"{where}: canvasflowLabelPos", edge["canvasflowLabelPos"])
         if "canvasflowLabels" in edge:

@@ -5,11 +5,14 @@
  * with its own renderer), so this reads the flowchart syntax itself: nodes and
  * their shapes, lines with arrowheads, styles and labels, subgraphs, and
  * `style`, `classDef`, `class` and `linkStyle`. Other statements (`click`,
- * `direction` inside a subgraph and so on) are skipped. Other chart types
- * (sequence, state, ...) are rejected.
+ * `direction` inside a subgraph and so on) are skipped. Other diagram types
+ * have their own readers (see mermaidDiagrams.ts).
  */
 
 export type FlowDirection = "TD" | "BT" | "LR" | "RL";
+
+/** The Mermaid diagram types CanvasFlow can put on a canvas. */
+export type DiagramKind = "flowchart" | "state" | "mindmap" | "er" | "class";
 
 export interface FlowNode {
   id: string;
@@ -20,6 +23,19 @@ export interface FlowNode {
   styles: Record<string, string>;
   /** Id of the subgraph this node sits in. */
   parent: string | null;
+  /**
+   * The CanvasFlow shape, for diagram types other than flowcharts, which say it
+   * directly: null for a plain card. Left out, the shape comes from `shape`.
+   */
+  canvasShape?: string | null;
+  /** A fixed card size, when the text doesn't decide it (a start dot, a fork bar). */
+  size?: { width: number; height: number };
+  /** More fields to save on the card. */
+  extra?: Record<string, unknown>;
+  /** The code can't style this card, so its colour and outline on the canvas are left alone. */
+  colorFree?: boolean;
+  /** Placed beside another card (a note beside its state) rather than in the layout. */
+  beside?: { of: string; side: "left" | "right" };
 }
 
 export interface FlowEdge {
@@ -30,6 +46,13 @@ export interface FlowEdge {
   startArrow: boolean;
   endArrow: boolean;
   styles: Record<string, string>;
+  /** More fields to save on the line. */
+  extra?: Record<string, unknown>;
+  /**
+   * What `extra` says, as one string (the labels at a line's ends, say), to
+   * compare with ExportedEdge.extraKey. When they differ, `extra` is applied.
+   */
+  extraKey?: string;
 }
 
 export interface FlowSubgraph {
@@ -40,6 +63,7 @@ export interface FlowSubgraph {
 }
 
 export interface Flowchart {
+  kind: DiagramKind;
   direction: FlowDirection;
   nodes: FlowNode[];
   edges: FlowEdge[];
@@ -56,7 +80,7 @@ export class MermaidParseError extends Error {
   }
 }
 
-const ID = /^[\p{L}\p{N}_]+(?:[-.][\p{L}\p{N}_]+)*/u;
+export const ID = /^[\p{L}\p{N}_]+(?:[-.][\p{L}\p{N}_]+)*/u;
 
 /** Opening bracket, the closing brackets it can end with, and the shape each gives. Longest first. */
 const BRACKETS: Array<[string, Array<[string, string]>]> = [
@@ -94,7 +118,7 @@ export function cleanText(raw: string): string {
     .trim();
 }
 
-function parseStyles(text: string): Record<string, string> {
+export function parseStyles(text: string): Record<string, string> {
   const styles: Record<string, string> = {};
   for (const part of text.split(",")) {
     const colon = part.indexOf(":");
@@ -106,8 +130,8 @@ function parseStyles(text: string): Record<string, string> {
   return styles;
 }
 
-/** Take the header, comments and fences off, and split into statements that remember their line. */
-function statements(source: string): { header: string; items: Array<{ text: string; line: number }> } {
+/** The code's lines, as written: a pasted code block's fence and any front matter are blanked out. */
+export function codeLines(source: string): string[] {
   let lines = source.replace(/\r\n?/g, "\n").split("\n");
 
   // A pasted code block: keep what's inside the fence.
@@ -123,7 +147,12 @@ function statements(source: string): { header: string; items: Array<{ text: stri
     const end = lines.findIndex((l, i) => i > first && l.trim() === "---");
     if (end > 0) for (let i = first; i <= end; i++) lines[i] = "";
   }
+  return lines;
+}
 
+/** Take the header, comments and fences off, and split into statements that remember their line. */
+export function statements(source: string): { header: string; items: Array<{ text: string; line: number }> } {
+  const lines = codeLines(source);
   let header = "";
   const items: Array<{ text: string; line: number }> = [];
   lines.forEach((raw, index) => {
@@ -440,6 +469,7 @@ export function parseFlowchart(source: string): Flowchart {
   }
 
   return {
+    kind: "flowchart",
     direction,
     nodes: Array.from(nodes.values()),
     edges,

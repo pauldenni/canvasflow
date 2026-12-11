@@ -69,7 +69,7 @@ Don't name the skill or CanvasFlow in any prompt, unless the prompt below does. 
 
 - [ ] Shapes match: `terminator`, `diamond`, `process`, `document`
 - [ ] The reject line is dotted; labels "pass" and "reject" carried over
-- [ ] Laid out left to right; or the agent suggested running **Add Mermaid flowchart to canvas** in Obsidian instead (also fine)
+- [ ] Laid out left to right; or the agent suggested running **Add Mermaid diagram to canvas** in Obsidian instead (also fine)
 
 ### D. Line breaks
 

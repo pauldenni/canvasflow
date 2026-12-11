@@ -1,5 +1,5 @@
 /**
- * Edit a note's Mermaid flowchart as a canvas.
+ * Edit a note's Mermaid diagram (a flowchart or a state diagram) as a canvas.
  *
  * Running "Edit Mermaid block as a canvas" on a `mermaid` block makes a canvas
  * file for it next to the note and opens the canvas beside the note. From then
@@ -16,9 +16,9 @@
 import { MarkdownView, Notice, Plugin, TFile, normalizePath, setIcon, setTooltip } from "obsidian";
 import { clearCanvasFlowMarks } from "./cleanup";
 import { MermaidBlock, blockAtLine, findMermaidBlocks, newLinkId, writeBlock } from "./mermaidBlocks";
-import { canvasToMermaid } from "./mermaidExport";
+import { canvasToMermaid, codecFor, parseMermaid } from "./mermaidDiagrams";
 import { mermaidToCanvas } from "./mermaidImport";
-import { parseFlowchart } from "./mermaidParse";
+import { DiagramKind } from "./mermaidParse";
 import { syncCanvasFromMermaid } from "./mermaidSync";
 
 type AnyObj = any;
@@ -149,8 +149,9 @@ export class MermaidNoteEditor {
         new Notice("Couldn't find the Mermaid block in the note");
         return;
       }
+      let kind: DiagramKind;
       try {
-        parseFlowchart(block.code);
+        kind = parseMermaid(block.code).kind;
       } catch (err: any) {
         const where = typeof err?.line === "number" ? ` (line ${err.line} of the block)` : "";
         new Notice(`${err?.message ?? "This Mermaid code couldn't be read"}${where}`, 8000);
@@ -174,7 +175,7 @@ export class MermaidNoteEditor {
       } else {
         const chart = mermaidToCanvas(block.code, { x: 0, y: 0 });
         const data = { nodes: chart.nodes, edges: chart.edges, [LINK_KEY]: { id, note: file.path } };
-        canvasFile = await vault.create(this.newCanvasPath(file), JSON.stringify(data, null, "\t"));
+        canvasFile = await vault.create(this.newCanvasPath(file, kind), JSON.stringify(data, null, "\t"));
         if (!block.linkId) {
           // Add the link line; the code itself stays as written until the canvas changes.
           await vault.process(file, current => {
@@ -194,18 +195,18 @@ export class MermaidNoteEditor {
       window.setTimeout(() => {
         try { (leaf.view as AnyObj)?.canvas?.zoomToFit?.(); } catch {}
       }, 100);
-      new Notice(`Editing the flowchart from "${file.basename}". Changes to the canvas are saved back to the note.`, 6000);
+      new Notice(`Editing the ${codecFor(kind).label} from "${file.basename}". Changes to the canvas are saved back to the note.`, 6000);
     } catch (err) {
       console.error("[CanvasFlow] Edit Mermaid block as a canvas", err);
       new Notice("Couldn't open the Mermaid block as a canvas");
     }
   }
 
-  private newCanvasPath(note: TFile): string {
+  private newCanvasPath(note: TFile, kind: DiagramKind): string {
     const { vault } = this.plugin.app;
     const folder = note.parent && note.parent.path !== "/" ? `${note.parent.path}/` : "";
     for (let n = 1; ; n++) {
-      const path = normalizePath(`${folder}${note.basename} flowchart${n > 1 ? ` ${n}` : ""}.canvas`);
+      const path = normalizePath(`${folder}${note.basename} ${codecFor(kind).label}${n > 1 ? ` ${n}` : ""}.canvas`);
       if (!vault.getAbstractFileByPath(path)) return path;
     }
   }
@@ -268,7 +269,7 @@ export class MermaidNoteEditor {
     this.writes.set(id, recent);
     if (recent.length <= MAX_WRITES) return true;
     this.stopped.add(id);
-    new Notice(`CanvasFlow stopped updating the flowchart in "${noteName}" because the note and the canvas kept changing each other. Run "Edit Mermaid block as a canvas" on it to start again.`, 10000);
+    new Notice(`CanvasFlow stopped updating the diagram in "${noteName}" because the note and the canvas kept changing each other. Run "Edit Mermaid block as a canvas" on it to start again.`, 10000);
     return false;
   }
 
