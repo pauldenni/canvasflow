@@ -1,0 +1,179 @@
+{
+	"nodes": [
+		{
+			"id": "fe9b946ef920c7c5",
+			"type": "group",
+			"x": -30,
+			"y": 160,
+			"width": 720,
+			"height": 450,
+			"label": "Triage",
+			"color": "5"
+		},
+		{
+			"id": "608c8ba29c3f6d56",
+			"type": "text",
+			"text": "New ticket",
+			"x": 0,
+			"y": 0,
+			"width": 240,
+			"height": 90,
+			"canvasflowShape": "terminator",
+			"canvasflowMermaidId": "Ticket"
+		},
+		{
+			"id": "11842388407fd41e",
+			"type": "text",
+			"text": "Read and tag the ticket\n(product, severity)",
+			"x": 0,
+			"y": 190,
+			"width": 240,
+			"height": 120,
+			"canvasflowShape": "parallelogram",
+			"canvasflowText": {
+				"bold": true
+			},
+			"canvasflowMermaidId": "Tag"
+		},
+		{
+			"id": "d43a8c876f44d376",
+			"type": "text",
+			"text": "Known issue?",
+			"x": 20,
+			"y": 380,
+			"width": 200,
+			"height": 200,
+			"canvasflowShape": "diamond",
+			"color": "3",
+			"canvasflowMermaidId": "Known"
+		},
+		{
+			"id": "4bd282afdd3b6d8d",
+			"type": "text",
+			"text": "Send the help article",
+			"x": 420,
+			"y": 420,
+			"width": 240,
+			"height": 120,
+			"canvasflowShape": "rectangle",
+			"canvasflowMermaidId": "Article"
+		},
+		{
+			"id": "f97ba731b3e0885b",
+			"type": "text",
+			"text": "Escalate to engineering",
+			"x": 0,
+			"y": 680,
+			"width": 260,
+			"height": 120,
+			"canvasflowShape": "process",
+			"color": "1",
+			"canvasflowShapeLine": {
+				"width": 2
+			},
+			"canvasflowMermaidId": "Escalate"
+		},
+		{
+			"id": "7d3b0a3c70744ee9",
+			"type": "text",
+			"text": "Resolved",
+			"x": 420,
+			"y": 695,
+			"width": 240,
+			"height": 90,
+			"canvasflowShape": "terminator",
+			"color": "4",
+			"canvasflowMermaidId": "Resolved"
+		},
+		{
+			"id": "77d7c76002f0af90",
+			"type": "text",
+			"text": "**Escalation policy**\n\n- P1: page on-call within 15 minutes\n- P2: next business day\n- P3: weekly bug review",
+			"x": 760,
+			"y": 160,
+			"width": 320,
+			"height": 200,
+			"color": "6",
+			"canvasflowLocked": true
+		},
+		{
+			"id": "c4ff373a0929559b",
+			"type": "file",
+			"file": "Deploy.md",
+			"x": 0,
+			"y": 880,
+			"width": 260,
+			"height": 120
+		}
+	],
+	"edges": [
+		{
+			"id": "bd2633f93152a173",
+			"fromNode": "608c8ba29c3f6d56",
+			"fromSide": "bottom",
+			"toNode": "11842388407fd41e",
+			"toSide": "top"
+		},
+		{
+			"id": "07ec31985dae8f22",
+			"fromNode": "11842388407fd41e",
+			"fromSide": "bottom",
+			"toNode": "d43a8c876f44d376",
+			"toSide": "top"
+		},
+		{
+			"id": "64c60484cd66a034",
+			"fromNode": "d43a8c876f44d376",
+			"fromSide": "right",
+			"toNode": "4bd282afdd3b6d8d",
+			"toSide": "left",
+			"label": "yes"
+		},
+		{
+			"id": "cd4c2965d581024f",
+			"fromNode": "d43a8c876f44d376",
+			"fromSide": "bottom",
+			"toNode": "f97ba731b3e0885b",
+			"toSide": "top",
+			"label": "no",
+			"canvasflowLine": {
+				"style": "dashed"
+			}
+		},
+		{
+			"id": "57ec33c23c7ae376",
+			"fromNode": "4bd282afdd3b6d8d",
+			"fromSide": "bottom",
+			"toNode": "7d3b0a3c70744ee9",
+			"toSide": "top"
+		},
+		{
+			"id": "b14a5444975d2468",
+			"fromNode": "f97ba731b3e0885b",
+			"fromSide": "right",
+			"toNode": "7d3b0a3c70744ee9",
+			"toSide": "left",
+			"label": "fixed",
+			"canvasflowLabels": [
+				{
+					"text": "email the customer",
+					"at": 0.5,
+					"side": 1
+				}
+			]
+		},
+		{
+			"id": "6ab2d497904fb6bc",
+			"fromNode": "f97ba731b3e0885b",
+			"fromSide": "bottom",
+			"toNode": "c4ff373a0929559b",
+			"toSide": "top",
+			"label": "fix ships via",
+			"toEnd": "none",
+			"canvasflowLine": {
+				"style": "dotted"
+			}
+		}
+	],
+	"canvasflowLinePath": "elbow"
+}

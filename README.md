@@ -164,6 +164,8 @@ The [`skill/canvasflow`](skill/canvasflow) folder is an [Agent Skill](https://ag
 
 To use it with Claude Code, copy the folder to `~/.claude/skills/canvasflow` (all your projects) or to `.claude/skills/canvasflow` in your vault. For other agents, put it wherever they look for skills.
 
+To try it out, [`skill/testing`](skill/testing) has a ready-made test vault and a checklist of prompts.
+
 ## Install for local testing
 
 1. Place the `canvasflow` folder here:
