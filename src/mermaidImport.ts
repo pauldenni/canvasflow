@@ -1,5 +1,6 @@
 /**
- * Turns a Mermaid flowchart into canvas cards, groups and lines.
+ * Turns a Mermaid diagram (a flowchart, a state diagram...) into canvas cards,
+ * groups and lines.
  *
  * Mermaid has no positions, so the chart is laid out here (with dagre, the
  * layered layout Mermaid itself uses by default). The result is plain canvas
@@ -7,8 +8,10 @@
  */
 
 import * as dagre from "@dagrejs/dagre";
-import { MERMAID_ID_KEY, PRESET_COLORS, isValidMermaidId } from "./mermaidExport";
-import { FlowDirection, FlowEdge, FlowNode, Flowchart, parseFlowchart } from "./mermaidParse";
+import { codecFor, parseMermaid } from "./mermaidDiagrams";
+import { DIAGRAM_KEY, MERMAID_ID_KEY, PRESET_COLORS, isValidMermaidId } from "./mermaidExport";
+import { layoutMindmap } from "./mermaidMindmap";
+import { DiagramKind, FlowDirection, FlowEdge, FlowNode, Flowchart } from "./mermaidParse";
 
 type AnyObj = any;
 
@@ -18,6 +21,50 @@ export interface MermaidImportResult {
   edges: AnyObj[];
   cardCount: number;
   groupCount: number;
+  kind: DiagramKind;
+}
+
+/** The CanvasFlow shape for a node from the code; null for a plain card. */
+export function canvasShapeOf(node: FlowNode): string | null {
+  return node.canvasShape !== undefined ? node.canvasShape : MERMAID_SHAPES[node.shape] ?? "rectangle";
+}
+
+/** A card for a node from the code, at `rect`. */
+export function cardFor(node: FlowNode, rect: Rect, kind: DiagramKind): AnyObj {
+  const shape = canvasShapeOf(node);
+  const card: AnyObj = { id: newId(), type: "text", text: node.text, ...rect };
+  if (shape) card.canvasflowShape = shape;
+  // Keep the name from the code (the A in A[Text]), so the card goes by it in the Mermaid panel.
+  if (isValidMermaidId(node.id, codecFor(kind).reserved)) card[MERMAID_ID_KEY] = node.id;
+  card[DIAGRAM_KEY] = kind;
+  const color = canvasColor(node.styles);
+  if (color) card.color = color;
+  const outline = shape ? strokeOptions(node.styles, 1) : undefined;
+  if (outline) card.canvasflowShapeLine = outline;
+  Object.assign(card, node.extra ?? {});
+  return card;
+}
+
+/** The size a node's card gets. */
+export function cardSize(node: FlowNode): { width: number; height: number } {
+  return node.size ? { ...node.size } : sizeFor(node.text || " ", canvasShapeOf(node) ?? "rectangle");
+}
+
+/** A line for a line from the code, between two cards. */
+export function lineFor(edge: FlowEdge, fromId: string, toId: string, sides: [Side, Side]): AnyObj {
+  const line: AnyObj = { id: newId(), fromNode: fromId, fromSide: sides[0], toNode: toId, toSide: sides[1] };
+  // A canvas line has an arrow at the end and none at the start unless told otherwise.
+  if (edge.startArrow) line.fromEnd = "arrow";
+  if (!edge.endArrow) line.toEnd = "none";
+  if (edge.label) line.label = edge.label;
+  const color = canvasColor(edge.styles);
+  if (color) line.color = color;
+  const style: AnyObj = strokeOptions(edge.styles, 2) ?? {};
+  if (edge.stroke === "dotted" && !style.style) style.style = "dotted";
+  if (edge.stroke === "thick" && !style.width) style.width = 4;
+  if (Object.keys(style).length) line.canvasflowLine = style;
+  Object.assign(line, edge.extra ?? {});
+  return line;
 }
 
 /**
@@ -51,6 +98,8 @@ export const MERMAID_SHAPES: Record<string, string> = {
 };
 
 export const GROUP_PAD = 30;
+/** Space between a note and the card it's on: room for an elbow line between them. */
+export const NOTE_GAP = 80;
 /** Space between one row (or column) of cards and the next. */
 export const ROW_GAP = 90;
 export const EMPTY_GROUP = { width: 240, height: 120 };
@@ -82,6 +131,16 @@ export function sizeFor(text: string, shape: string): { width: number; height: n
       height = size;
       break;
     }
+    // The text sits in the middle of a star (40% of its width, 36% of its height)
+    // or a cloud (68% by 60%; see shapeGeometry.ts), so size them from that.
+    case "star":
+      width = Math.min(560, Math.max(220, (longest * 9 + 30) / 0.4));
+      height = Math.max(200, (lines.length * 26 + 30) / 0.36);
+      break;
+    case "cloud":
+      width = Math.min(480, Math.max(260, (longest * 9 + 30) / 0.68));
+      height = Math.max(170, (lines.length * 26 + 30) / 0.6);
+      break;
     case "triangle":
     case "merge":
       width = Math.max(180, width * 1.5);
@@ -170,15 +229,30 @@ export function sidesFor(from: Rect, to: Rect, direction: FlowDirection): [Side,
 }
 
 /**
+ * The sides a line between two cards of `chart` leaves and arrives by. A
+ * mindmap's branches run out from the middle, so they go across whichever
+ * way the card they lead to lies.
+ */
+export function chartSides(chart: Flowchart, from: Rect, to: Rect): [Side, Side] {
+  if (chart.kind === "mindmap") {
+    return to.x + to.width / 2 >= from.x + from.width / 2 ? ["right", "left"] : ["left", "right"];
+  }
+  return sidesFor(from, to, chart.direction);
+}
+
+/**
  * Lay the chart out and build canvas data, centred on `center`.
  * Throws MermaidParseError when the text can't be read.
  */
 export function mermaidToCanvas(source: string, center = { x: 0, y: 0 }): MermaidImportResult {
-  const chart: Flowchart = parseFlowchart(source);
+  const chart: Flowchart = parseMermaid(source);
 
-  const shapeOf = (node: FlowNode) => MERMAID_SHAPES[node.shape] ?? "rectangle";
   const sizes = new Map<string, { width: number; height: number }>();
-  for (const node of chart.nodes) sizes.set(node.id, sizeFor(node.text || " ", shapeOf(node)));
+  for (const node of chart.nodes) sizes.set(node.id, cardSize(node));
+  // Cards placed beside another one after the layout (notes) aren't laid out themselves.
+  const beside = chart.nodes.filter(n => n.beside && chart.nodes.some(o => o.id === n.beside!.of));
+  const besideIds = new Set(beside.map(n => n.id));
+  const laidOut = chart.nodes.filter(n => !besideIds.has(n.id));
 
   const subgraphIds = new Set(chart.subgraphs.map(s => s.id));
   const childrenOf = new Map<string, string[]>();
@@ -187,7 +261,7 @@ export function mermaidToCanvas(source: string, center = { x: 0, y: 0 }): Mermai
     if (!childrenOf.has(parent)) childrenOf.set(parent, []);
     childrenOf.get(parent)!.push(id);
   };
-  for (const node of chart.nodes) addChild(node.parent, node.id);
+  for (const node of laidOut) addChild(node.parent, node.id);
   for (const sub of chart.subgraphs) addChild(sub.parent, sub.id);
 
   /** dagre can't attach a line to a group that has cards in it, so lines to a group are laid out to a card inside. */
@@ -224,7 +298,7 @@ export function mermaidToCanvas(source: string, center = { x: 0, y: 0 }): Mermai
   });
   graph.setDefaultEdgeLabel(() => ({}));
 
-  for (const node of chart.nodes) graph.setNode(node.id, { ...sizes.get(node.id)! });
+  for (const node of laidOut) graph.setNode(node.id, { ...sizes.get(node.id)! });
   for (const sub of chart.subgraphs) {
     graph.setNode(sub.id, childrenOf.get(sub.id)?.length ? {} : { ...EMPTY_GROUP });
   }
@@ -241,15 +315,19 @@ export function mermaidToCanvas(source: string, center = { x: 0, y: 0 }): Mermai
     graph.setEdge(from, to, label, `e${index}`);
   });
 
-  dagre.layout(graph);
-
   // Rectangles (top-left based) for every card and group.
   const rects = new Map<string, Rect>();
-  for (const node of chart.nodes) {
-    const at = graph.node(node.id);
-    const size = sizes.get(node.id)!;
-    rects.set(node.id, { x: at.x - size.width / 2, y: at.y - size.height / 2, ...size });
+  if (chart.kind === "mindmap") {
+    for (const [id, rect] of layoutMindmap(chart, sizes)) rects.set(id, rect);
+  } else {
+    dagre.layout(graph);
+    for (const node of laidOut) {
+      const at = graph.node(node.id);
+      const size = sizes.get(node.id)!;
+      rects.set(node.id, { x: at.x - size.width / 2, y: at.y - size.height / 2, ...size });
+    }
   }
+
   const groupRect = (id: string): Rect => {
     const known = rects.get(id);
     if (known) return known;
@@ -275,6 +353,37 @@ export function mermaidToCanvas(source: string, center = { x: 0, y: 0 }): Mermai
   };
   for (const sub of chart.subgraphs) groupRect(sub.id);
 
+  // Notes go beside their card, far enough for a line between them, and moved further
+  // out until they're clear of every card and of groups they aren't in. Their own
+  // groups then grow round them.
+  for (const node of beside) {
+    const of = rects.get(node.beside!.of);
+    if (!of) continue;
+    const size = sizes.get(node.id)!;
+    const dir = node.beside!.side === "left" ? -1 : 1;
+    const rect: Rect = {
+      x: dir > 0 ? of.x + of.width + NOTE_GAP : of.x - NOTE_GAP - size.width,
+      y: of.y + of.height / 2 - size.height / 2,
+      ...size,
+    };
+    const own: string[] = [];
+    for (let p = node.parent; p && own.length < 50; p = chart.subgraphs.find(s => s.id === p)?.parent ?? null) own.push(p);
+    const clashes = () => Array.from(rects).some(([id, r]) => !own.includes(id)
+      && rect.x < r.x + r.width + 20 && r.x < rect.x + rect.width + 20 && rect.y < r.y + r.height + 20 && r.y < rect.y + rect.height + 20);
+    for (let i = 0; i < 60 && clashes(); i++) rect.x += dir * 40;
+    rects.set(node.id, rect);
+    let inner = rect;
+    for (const id of own) {
+      const g = rects.get(id)!;
+      const x1 = Math.max(g.x + g.width, inner.x + inner.width + GROUP_PAD), y1 = Math.max(g.y + g.height, inner.y + inner.height + GROUP_PAD);
+      g.x = Math.min(g.x, inner.x - GROUP_PAD);
+      g.y = Math.min(g.y, inner.y - GROUP_PAD);
+      g.width = x1 - g.x;
+      g.height = y1 - g.y;
+      inner = g;
+    }
+  }
+
   // Move everything so the chart's middle sits on `center`, on whole pixels.
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const r of rects.values()) {
@@ -299,51 +408,29 @@ export function mermaidToCanvas(source: string, center = { x: 0, y: 0 }): Mermai
     for (let p = sub.parent; p && depth < 50; p = chart.subgraphs.find(s => s.id === p)?.parent ?? null) depth++;
     return depth;
   };
+  const reserved = codecFor(chart.kind).reserved;
   const nodes: AnyObj[] = [];
   for (const sub of [...chart.subgraphs].sort((a, b) => depthOf(a) - depthOf(b))) {
     const group: AnyObj = { id: canvasIds.get(sub.id), type: "group", ...rects.get(sub.id)! };
-    if (isValidMermaidId(sub.id)) group[MERMAID_ID_KEY] = sub.id;
+    if (isValidMermaidId(sub.id, reserved)) group[MERMAID_ID_KEY] = sub.id;
+    group[DIAGRAM_KEY] = chart.kind;
     if (sub.title.trim()) group.label = sub.title;
     const color = canvasColor(sub.styles);
     if (color) group.color = color;
     nodes.push(group);
   }
   for (const node of chart.nodes) {
-    const card: AnyObj = {
-      id: canvasIds.get(node.id), type: "text", text: node.text, ...rects.get(node.id)!,
-      canvasflowShape: shapeOf(node),
-    };
-    // Keep the name from the code (the A in A[Text]), so the card goes by it in the Mermaid panel.
-    if (isValidMermaidId(node.id)) card[MERMAID_ID_KEY] = node.id;
-    const color = canvasColor(node.styles);
-    if (color) card.color = color;
-    const outline = strokeOptions(node.styles, 1);
-    if (outline) card.canvasflowShapeLine = outline;
-    nodes.push(card);
+    const rect = rects.get(node.id);
+    if (!rect) continue;
+    nodes.push({ ...cardFor(node, rect, chart.kind), id: canvasIds.get(node.id) });
   }
 
   const edges: AnyObj[] = [];
   for (const edge of chart.edges as FlowEdge[]) {
     const from = rects.get(edge.from), to = rects.get(edge.to);
     if (!from || !to) continue;
-    const [fromSide, toSide] = sidesFor(from, to, chart.direction);
-    const line: AnyObj = {
-      id: newId(),
-      fromNode: canvasIds.get(edge.from), fromSide,
-      toNode: canvasIds.get(edge.to), toSide,
-    };
-    // A canvas line has an arrow at the end and none at the start unless told otherwise.
-    if (edge.startArrow) line.fromEnd = "arrow";
-    if (!edge.endArrow) line.toEnd = "none";
-    if (edge.label) line.label = edge.label;
-    const color = canvasColor(edge.styles);
-    if (color) line.color = color;
-    const style: AnyObj = strokeOptions(edge.styles, 2) ?? {};
-    if (edge.stroke === "dotted" && !style.style) style.style = "dotted";
-    if (edge.stroke === "thick" && !style.width) style.width = 4;
-    if (Object.keys(style).length) line.canvasflowLine = style;
-    edges.push(line);
+    edges.push(lineFor(edge, canvasIds.get(edge.from)!, canvasIds.get(edge.to)!, chartSides(chart, from, to)));
   }
 
-  return { nodes, edges, cardCount: chart.nodes.length, groupCount: chart.subgraphs.length };
+  return { nodes, edges, cardCount: nodes.length - chart.subgraphs.length, groupCount: chart.subgraphs.length, kind: chart.kind };
 }

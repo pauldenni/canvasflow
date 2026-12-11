@@ -1,21 +1,21 @@
 ---
 name: canvasflow
-description: Create and edit flowcharts in an Obsidian vault as Canvas files (.canvas) or Mermaid flowcharts, using the CanvasFlow plugin's shapes, line styles, labels and Mermaid-to-canvas link. Use when asked to make, change or convert a flowchart, process map, decision tree or diagram in Obsidian, to edit a .canvas file, or to turn Mermaid into a canvas or a canvas into Mermaid.
+description: Create and edit flowcharts and other diagrams (state diagrams, mindmaps, ER diagrams, class diagrams) in an Obsidian vault as Canvas files (.canvas) or Mermaid code, using the CanvasFlow plugin's shapes, line styles, labels and Mermaid-to-canvas link. Use when asked to make, change or convert a flowchart, process map, decision tree, state machine, mindmap, data model, class diagram or other diagram in Obsidian, to edit a .canvas file, or to turn Mermaid into a canvas or a canvas into Mermaid.
 license: MIT
 ---
 
-# CanvasFlow: flowcharts on Obsidian Canvas
+# CanvasFlow: flowcharts and diagrams on Obsidian Canvas
 
-CanvasFlow is an Obsidian plugin. It adds flowchart features to Obsidian's own Canvas, and keeps Mermaid flowcharts in notes linked to canvases. Everything it saves goes in standard files:
+CanvasFlow is an Obsidian plugin. It adds flowchart features to Obsidian's own Canvas, and keeps Mermaid diagrams in notes linked to canvases: flowcharts, state diagrams, mindmaps, ER diagrams and class diagrams. Everything it saves goes in standard files:
 
 - A canvas is a standard JSON Canvas file (`.canvas`). CanvasFlow adds a few extra fields, all named `canvasflow…`. Obsidian keeps those fields, and apps without the plugin ignore them and show plain cards and curved lines. So the files stay valid and readable whether or not the plugin is installed.
-- A Mermaid flowchart is a standard ` ```mermaid ` code block in a note.
+- A Mermaid diagram is a standard ` ```mermaid ` code block in a note.
 
 ## Pick the right output
 
 | The user wants | Write |
 |---|---|
-| A flowchart inside a note, or one that has to show up on GitHub or in other Markdown tools | A Mermaid block in the note (see [references/mermaid.md](references/mermaid.md)) |
+| A diagram inside a note, or one that has to show up on GitHub or in other Markdown tools | A Mermaid block in the note (see [references/mermaid.md](references/mermaid.md)) |
 | A diagram they'll arrange, resize and annotate by hand, or one with shapes Mermaid lacks (star, cloud, arrows, octagon, speech bubble) | A `.canvas` file (see [references/canvas-fields.md](references/canvas-fields.md)) |
 | Both a note and a canvas kept in step | A Mermaid block, then have the user run **Edit Mermaid block as a canvas** in Obsidian (see "Linked notes and canvases" below) |
 
@@ -23,7 +23,7 @@ If you're not sure, write Mermaid.
 
 ## Works with the json-canvas skill
 
-Obsidian's own [`json-canvas` skill](https://github.com/obsidianmd/obsidian-skills) covers standard JSON Canvas files. This skill adds what CanvasFlow puts on top: shapes, line styles, extra labels, text formatting, locks and the Mermaid link. If both are installed, follow both. Where they differ, this skill wins for CanvasFlow's `canvasflow…` fields. Without the plugin, a canvas from this skill is still a valid canvas that json-canvas can read and edit. It's shorter, harder to get wrong, and CanvasFlow can turn it into a canvas with one command (**Add Mermaid flowchart to canvas**).
+Obsidian's own [`json-canvas` skill](https://github.com/obsidianmd/obsidian-skills) covers standard JSON Canvas files. This skill adds what CanvasFlow puts on top: shapes, line styles, extra labels, text formatting, locks and the Mermaid link. If both are installed, follow both. Where they differ, this skill wins for CanvasFlow's `canvasflow…` fields. Without the plugin, a canvas from this skill is still a valid canvas that json-canvas can read and edit. It's shorter, harder to get wrong, and CanvasFlow can turn it into a canvas with one command (**Add Mermaid diagram to canvas**).
 
 ## Writing a .canvas file
 
@@ -42,7 +42,7 @@ Read [references/canvas-fields.md](references/canvas-fields.md) before you write
 When you **edit** an existing canvas:
 
 - Keep every field you don't mean to change, including ones you don't recognise. They may belong to Obsidian, CanvasFlow or another plugin.
-- Keep `canvasflowMermaidId` on cards and groups that have one, and `canvasflowMermaidLink` at the top level. They tie the canvas to Mermaid code. Copy a card's `canvasflowMermaidId` to a new card only when the new card replaces it.
+- Keep `canvasflowMermaidId` on cards and groups that have one, and `canvasflowMermaidLink` at the top level. They tie the canvas to Mermaid code. Keep `canvasflowDiagram` too, and set it on cards you add to a canvas that has it (same value), so the canvas is still written as that kind of diagram. Copy a card's `canvasflowMermaidId` to a new card only when the new card replaces it.
 - Don't add `canvasflowBend` yourself. The plugin writes it when the user drags an elbow line's bend.
 - Keep `canvasflowLocked: true` where it is. The user locked that card so it wouldn't move, so don't move, resize or delete it unless they ask.
 - If the canvas is open in Obsidian, Obsidian may save over your change. Ask the user to close it first, or tell them to check it after you write.
@@ -51,9 +51,10 @@ When you **edit** an existing canvas:
 
 Read [references/mermaid.md](references/mermaid.md) for the full list of shapes and what carries over. The essentials:
 
-- Only `flowchart` and `graph` charts can be turned into canvases. Sequence, state, class and other chart types can't.
+- These can be turned into canvases and back: flowcharts (`flowchart`, `graph`), state diagrams (`stateDiagram-v2`), mindmaps (`mindmap`), ER diagrams (`erDiagram`) and class diagrams (`classDiagram`). Sequence diagrams, Gantt charts, pie charts and other chart types can't. Pick the kind that fits what the user describes: a process or decision tree is a flowchart, a lifecycle or set of modes is a state diagram, a brainstorm or topic outline is a mindmap, a data model is an ER diagram, and code structure is a class diagram.
+- Each kind has its own rules for what carries over to a canvas: read its section in [references/mermaid.md](references/mermaid.md) before writing it.
 - Give nodes short, readable ids (`Start`, `Check`, `Ship`), not `A`, `B`, `C`. A card keeps its Mermaid id, so the user sees the same names in the Mermaid code panel.
-- Shapes, subgraphs, arrowheads, dotted and thick lines, labels, and colours from `style`, `classDef`, `class`, `:::` and `linkStyle` all carry over. `click` actions and icons don't. Circle (`--o`) and cross (`--x`) line ends become arrows.
+- In a flowchart, shapes, subgraphs, arrowheads, dotted and thick lines, labels, and colours from `style`, `classDef`, `class`, `:::` and `linkStyle` all carry over. `click` actions and icons don't. Circle (`--o`) and cross (`--x`) line ends become arrows.
 
 ## Linked notes and canvases
 

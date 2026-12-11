@@ -15,6 +15,8 @@ type AnyObj = any;
 
 /** The name a card or group goes by in Mermaid code (the `A` in `A[Text]`), saved on it in the .canvas file. */
 export const MERMAID_ID_KEY = "canvasflowMermaidId";
+/** The kind of Mermaid diagram a card or group came from ("flowchart", "state"...), saved on it in the .canvas file. */
+export const DIAGRAM_KEY = "canvasflowDiagram";
 
 export interface MermaidExportOptions {
   /** Only export these cards and groups (and the lines between them). Empty or missing: export everything. */
@@ -75,14 +77,14 @@ export const PRESET_COLORS: Record<string, string> = {
   "6": "#a882ff",
 };
 
-function colorOf(value: unknown): string | null {
+export function colorOf(value: unknown): string | null {
   if (typeof value !== "string" || !value) return null;
   if (PRESET_COLORS[value]) return PRESET_COLORS[value];
   return /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : null;
 }
 
 /** Card text as a quoted Mermaid label: one line per line of text, with heading and list marks removed. */
-function quote(text: string): string {
+export function quote(text: string): string {
   const lines = String(text ?? "")
     .split(/\r?\n/)
     // Mermaid shows "Unsupported markdown: list" for a label that starts like a list item.
@@ -100,7 +102,7 @@ function quote(text: string): string {
   return `"${safe || " "}"`;
 }
 
-function nodeText(node: AnyObj): string {
+export function nodeText(node: AnyObj): string {
   switch (node.type) {
     case "text": return node.text ?? "";
     case "file": {
@@ -111,6 +113,11 @@ function nodeText(node: AnyObj): string {
     case "group": return node.label ?? "";
     default: return "";
   }
+}
+
+/** A single label (a line's) as plain text, the way it reads back from the code. */
+export function plainLabel(text: unknown): string {
+  return typeof text === "string" && text.trim() ? cleanText(quote(text)) : "";
 }
 
 /** A card's label as Mermaid code reads it back: plain lines, without heading or list marks. */
@@ -127,8 +134,8 @@ export function exportedShape(node: AnyObj): string {
 const ID_PATTERN = /^[\p{L}\p{N}_]+(?:[-.][\p{L}\p{N}_]+)*$/u;
 const RESERVED = /^(end|subgraph|graph|flowchart|style|class|classDef|linkStyle|click|direction|default|call|href)$/i;
 
-export function isValidMermaidId(id: unknown): id is string {
-  return typeof id === "string" && ID_PATTERN.test(id) && !RESERVED.test(id);
+export function isValidMermaidId(id: unknown, reserved: RegExp = RESERVED): id is string {
+  return typeof id === "string" && ID_PATTERN.test(id) && !reserved.test(id);
 }
 
 /**
@@ -137,12 +144,12 @@ export function isValidMermaidId(id: unknown): id is string {
  * and G1, G2... for groups, in reading order. Two cards never share a name
  * (a copied card keeps its saved name only if the original isn't there).
  */
-export function resolveMermaidIds(nodes: AnyObj[], names?: Map<string, string>): Map<string, string> {
+export function resolveMermaidIds(nodes: AnyObj[], names?: Map<string, string>, reserved: RegExp = RESERVED): Map<string, string> {
   const sorted = nodes.filter(n => n?.id).slice().sort(byPosition);
   const ids = new Map<string, string>();
   const used = new Set<string>();
   const take = (node: AnyObj, name: unknown) => {
-    if (ids.has(node.id) || !isValidMermaidId(name) || used.has(name)) return;
+    if (ids.has(node.id) || !isValidMermaidId(name, reserved) || used.has(name)) return;
     ids.set(node.id, name);
     used.add(name);
   };
@@ -165,23 +172,23 @@ function nodeDeclaration(id: string, node: AnyObj): string {
   return `${id}${open}${label}${close}`;
 }
 
-function area(node: AnyObj): number {
+export function area(node: AnyObj): number {
   return (node.width ?? 0) * (node.height ?? 0);
 }
 
-function contains(group: AnyObj, node: AnyObj): boolean {
+export function contains(group: AnyObj, node: AnyObj): boolean {
   return node.x >= group.x && node.y >= group.y
     && node.x + node.width <= group.x + group.width
     && node.y + node.height <= group.y + group.height;
 }
 
 /** Reading order: top to bottom, then left to right. */
-function byPosition(a: AnyObj, b: AnyObj): number {
+export function byPosition(a: AnyObj, b: AnyObj): number {
   return (a.y ?? 0) - (b.y ?? 0) || (a.x ?? 0) - (b.x ?? 0);
 }
 
 /** The way most lines run, from the sides they leave by (or the cards' positions when a side is missing). */
-function pickDirection(edges: AnyObj[], nodesById: Map<string, AnyObj>): Direction {
+export function pickDirection(edges: AnyObj[], nodesById: Map<string, AnyObj>): Direction {
   const votes: Record<Direction, number> = { TD: 0, BT: 0, LR: 0, RL: 0 };
   const bySide: Record<string, Direction> = { bottom: "TD", top: "BT", right: "LR", left: "RL" };
   for (const edge of edges) {
@@ -209,7 +216,7 @@ function hasArrow(end: unknown, fallback: boolean): boolean {
 }
 
 /** In a canvas, lines have no arrow at the start and one at the end unless set otherwise. */
-function isFlipped(edge: AnyObj): boolean {
+export function isFlipped(edge: AnyObj): boolean {
   return hasArrow(edge.fromEnd, false) && !hasArrow(edge.toEnd, true);
 }
 
@@ -223,6 +230,8 @@ export interface ExportedEdge {
   endArrow: boolean;
   stroke: "normal" | "thick" | "dotted";
   label: string;
+  /** For diagram types that say more about a line (end labels...): see FlowEdge.extraKey. */
+  extraKey?: string;
 }
 
 /** A canvas line as Mermaid sees it. */
@@ -254,7 +263,7 @@ function arrowFor(edge: AnyObj): string {
   return both ? "<-->" : none ? "---" : "-->";
 }
 
-function edgeLabel(edge: AnyObj): string {
+export function edgeLabel(edge: AnyObj): string {
   const extras: AnyObj[] = Array.isArray(edge.canvasflowLabels) ? edge.canvasflowLabels : [];
   const texts = [edge.label, ...extras.map(l => l?.text)]
     .filter(t => typeof t === "string" && t.trim().length > 0);
@@ -262,7 +271,22 @@ function edgeLabel(edge: AnyObj): string {
   return texts.length ? quote(texts.join("\n")) : "";
 }
 
-export function canvasToMermaid(data: AnyObj, options: MermaidExportOptions = {}): MermaidExportResult {
+/** What every diagram type's export starts from: the cards and lines to write, their names, and which group holds what. */
+export interface ExportInput {
+  /** Cards and groups to write, in reading order. */
+  nodes: AnyObj[];
+  nodesById: Map<string, AnyObj>;
+  /** Lines between two of those. */
+  edges: AnyObj[];
+  /** Mermaid name by canvas id. */
+  ids: Map<string, string>;
+  /** Cards and groups by the id of the smallest group that fully holds them (null: none). */
+  children: Map<string | null, AnyObj[]>;
+  cardCount: number;
+  groupCount: number;
+}
+
+export function prepareExport(data: AnyObj, options: MermaidExportOptions = {}, reserved: RegExp = RESERVED): ExportInput {
   const only = options.onlyIds && options.onlyIds.size > 0 ? options.onlyIds : null;
   const allNodes: AnyObj[] = Array.isArray(data?.nodes) ? data.nodes : [];
   const allEdges: AnyObj[] = Array.isArray(data?.edges) ? data.edges : [];
@@ -272,7 +296,7 @@ export function canvasToMermaid(data: AnyObj, options: MermaidExportOptions = {}
   const edges = allEdges.filter(e => nodesById.has(e?.fromNode) && nodesById.has(e?.toNode));
 
   // Names are worked out over the whole canvas, so a card has the same one whether or not it's selected.
-  const ids = resolveMermaidIds(allNodes, options.names);
+  const ids = resolveMermaidIds(allNodes, options.names, reserved);
   const groupCount = nodes.filter(n => n.type === "group").length;
   const cardCount = nodes.length - groupCount;
 
@@ -291,6 +315,12 @@ export function canvasToMermaid(data: AnyObj, options: MermaidExportOptions = {}
     if (!children.has(key)) children.set(key, []);
     children.get(key)!.push(node);
   }
+  return { nodes, nodesById, edges, ids, children, cardCount, groupCount };
+}
+
+/** A canvas as a Mermaid flowchart. */
+export function flowchartToMermaid(data: AnyObj, options: MermaidExportOptions = {}): MermaidExportResult {
+  const { nodesById, edges, ids, children, cardCount, groupCount } = prepareExport(data, options);
 
   const lines: string[] = [`flowchart ${pickDirection(edges, nodesById)}`];
   const styles: string[] = [];

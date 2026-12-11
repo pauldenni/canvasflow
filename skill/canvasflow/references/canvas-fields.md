@@ -127,6 +127,22 @@ Other apps show only `label`. Put the most important text there.
 
 **`canvasflowBend`**: written by the plugin when the user drags an elbow line's bend. Don't write it; keep it when editing.
 
+### For diagram types other than flowcharts
+
+These say what a card or line is in a state diagram, mindmap, ER or class diagram. [mermaid.md](mermaid.md) has the details for each kind.
+
+**`canvasflowDiagram`** (any node): the kind of Mermaid diagram the card or group belongs to: `"flowchart"`, `"state"`, `"mindmap"`, `"er"` or `"class"`. The canvas is written back as the kind most of its cards have.
+
+**`canvasflowState`** (text node, state diagrams): `"start"`, `"end"`, `"choice"`, `"fork"`, `"join"` or `"note"`. Leave it out on ordinary states. Start, end, choice, fork and join cards have no text.
+
+**`canvasflowMindmapRoot`** (text node, mindmaps): `true` on the one card the mindmap grows from.
+
+**`canvasflowIcon`** (text node, mindmaps): the idea's icon, as in Mermaid's `::icon(fa fa-book)`, e.g. `"fa fa-book"`.
+
+**`canvasflowNote`** (text node, class diagrams): `true` on a note, which is joined to its class by a line.
+
+**`canvasflowClassEnds`** (edge, class diagrams): the kind of arrowhead at each end that has an arrow: `{ "from": "triangle", "to": "composition" }`. Each is `"triangle"` (inheritance or realization), `"composition"`, `"aggregation"`, `"arrow"` or `"lollipop"`. Leave it out for plain arrows.
+
 ### At the top level
 
 **`canvasflowLinePath`**: how every line on the canvas is drawn: `"curved"` (default), `"straight"` or `"elbow"`. Elbow lines suit flowcharts best.

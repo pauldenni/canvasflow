@@ -1,6 +1,6 @@
 import { App, Modal, Notice, Plugin, PluginSettingTab, Setting } from "obsidian";
 import { CardTools } from "./src/cardTools";
-import { canvasToMermaid } from "./src/mermaidExport";
+import { canvasToMermaid, codecFor, diagramKindOf } from "./src/mermaidDiagrams";
 import { mermaidToCanvas } from "./src/mermaidImport";
 import { MermaidNoteEditor } from "./src/mermaidNote";
 import { MERMAID_VIEW_TYPE, MermaidPanel } from "./src/mermaidPanel";
@@ -123,7 +123,7 @@ export default class CanvasFlowPlugin extends Plugin {
 
     this.addCommand({
       id: "add-mermaid-flowchart",
-      name: "Add Mermaid flowchart to canvas",
+      name: "Add Mermaid diagram to canvas",
       callback: () => this.openMermaidImport(),
     });
 
@@ -520,7 +520,7 @@ export default class CanvasFlowPlugin extends Plugin {
   }
 
   /**
-   * Copy the canvas as a Mermaid flowchart. With cards selected, only those
+   * Copy the canvas as Mermaid code. With cards selected, only those
    * cards and the lines between them are copied.
    */
   private async copyAsMermaid(asCodeBlock: boolean, canvas: CanvasObject | null = this.getCanvasObject()) {
@@ -568,7 +568,7 @@ export default class CanvasFlowPlugin extends Plugin {
     workspace.revealLeaf(leaf);
   }
 
-  /** Ask for Mermaid flowchart code (starting from the clipboard when it holds some) and add it to the canvas. */
+  /** Ask for Mermaid code (starting from the clipboard when it holds some) and add it to the canvas. */
   private async openMermaidImport() {
     const canvas = this.getCanvasObject();
     if (!canvas || typeof canvas.importData !== "function") {
@@ -582,20 +582,20 @@ export default class CanvasFlowPlugin extends Plugin {
 
     let clipboard = "";
     try { clipboard = await navigator.clipboard.readText(); } catch {}
-    const looksLikeFlowchart = /^\s*(```\s*mermaid\s*\n)?\s*(---[\s\S]*?---\s*)?(%%.*\n\s*)*(flowchart|graph)\b/i.test(clipboard);
+    const looksLikeDiagram = clipboard.trim().length > 0 && diagramKindOf(clipboard) !== null;
 
-    new MermaidImportModal(this.app, looksLikeFlowchart ? clipboard : "", code => this.addMermaidToCanvas(canvas, code)).open();
+    new MermaidImportModal(this.app, looksLikeDiagram ? clipboard : "", code => this.addMermaidToCanvas(canvas, code)).open();
   }
 
   /**
-   * Add a flowchart to the canvas as shapes, groups and lines, and select it.
+   * Add a Mermaid diagram to the canvas as shapes, groups and lines, and select it.
    * It goes in the middle of the view, or beside the existing cards when it
    * would land on top of them. Throws when the code can't be read.
    */
   private addMermaidToCanvas(canvas: CanvasObject, code: string) {
     const center = canvas.posCenter?.() ?? { x: 0, y: 0 };
     const result = mermaidToCanvas(code, center);
-    if (result.nodes.length === 0) throw new Error("The flowchart has no nodes");
+    if (result.nodes.length === 0) throw new Error(`The ${codecFor(result.kind).label} has nothing in it`);
 
     const box = (items: any[]) => {
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -627,7 +627,7 @@ export default class CanvasFlowPlugin extends Plugin {
 
     const cards = `${result.cardCount} ${result.cardCount === 1 ? "card" : "cards"}`;
     const lines = `${result.edges.length} ${result.edges.length === 1 ? "line" : "lines"}`;
-    new Notice(`Added Mermaid flowchart (${cards}, ${lines})`);
+    new Notice(`Added Mermaid ${codecFor(result.kind).label} (${cards}, ${lines})`);
   }
 
   private showCanvasDiagnostics() {
@@ -655,7 +655,7 @@ export default class CanvasFlowPlugin extends Plugin {
   }
 }
 
-/** A box to paste or type Mermaid flowchart code into. Stays open, showing what's wrong, when the code can't be read. */
+/** A box to paste or type Mermaid code into. Stays open, showing what's wrong, when the code can't be read. */
 class MermaidImportModal extends Modal {
   constructor(app: App, private initial: string, private onSubmit: (code: string) => void) {
     super(app);
@@ -663,12 +663,12 @@ class MermaidImportModal extends Modal {
 
   onOpen() {
     const { contentEl } = this;
-    this.setTitle("Add Mermaid flowchart");
+    this.setTitle("Add Mermaid diagram");
     contentEl.addClass("canvasflow-mermaid-modal");
 
     contentEl.createEl("p", {
       cls: "setting-item-description",
-      text: "Paste or type a Mermaid flowchart. It's added to the canvas as shapes, groups and lines that you can move and edit.",
+      text: "Paste or type a Mermaid flowchart or state diagram. It's added to the canvas as shapes, groups and lines that you can move and edit.",
     });
 
     const input = contentEl.createEl("textarea", { cls: "canvasflow-mermaid-input" });
@@ -684,7 +684,7 @@ class MermaidImportModal extends Modal {
         this.onSubmit(input.value);
       } catch (err: any) {
         const where = typeof err?.line === "number" ? `Line ${err.line}: ` : "";
-        errorEl.setText(where + (err?.message ?? "This flowchart couldn't be read"));
+        errorEl.setText(where + (err?.message ?? "This Mermaid code couldn't be read"));
         return;
       }
       this.close();
