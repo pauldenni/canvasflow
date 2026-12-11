@@ -147,7 +147,9 @@ Select one or more lines and use the **Line style** button in the action bar to 
 
 The button in the bar at the bottom of the canvas switches every line on that canvas between **curved** (Obsidian's default), **straight** and **elbow** (right-angled) lines.
 
-On an elbow line that joins two left or right sides, or two top or bottom sides, drag the middle stretch to move where the line bends. The ends stay on the middle of their sides, and the bend snaps to halfway when you get close. Lines that turn only once (out of a side and into a top, say) have no middle stretch to move.
+On an elbow line that joins two left or right sides, or two top or bottom sides, drag the middle stretch to move where the line bends. The ends stay where they are on their sides, and the bend snaps to halfway when you get close. Lines that turn only once (out of a side and into a top, say) have no middle stretch to move.
+
+When several elbow lines leave or enter the same side of a card, they're spread out along that side, in the order that keeps them from crossing, and each turns at its own place so no two run on top of each other. Their labels move along their lines if they would otherwise cover each other (unless you've moved a label yourself).
 
 Line styles and bends are saved on each line, and the line shape is saved with the canvas, all in the `.canvas` file. Undo works as usual. Without CanvasFlow, Obsidian shows the lines as plain curves.
 

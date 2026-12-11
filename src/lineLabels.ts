@@ -33,7 +33,8 @@ interface Handle {
   initialText: string;
 }
 
-const POS_KEY = "canvasflowLabelPos";
+export const LABEL_POS_KEY = "canvasflowLabelPos";
+const POS_KEY = LABEL_POS_KEY;
 const LABELS_KEY = "canvasflowLabels";
 const EXTRA_CLASS = "canvasflow-label";
 /** Per-edge list of extra label elements, stored on the edge object. */
