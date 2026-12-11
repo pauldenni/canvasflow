@@ -1,0 +1,182 @@
+{
+	"nodes": [
+		{
+			"id": "353957c5d289a339",
+			"type": "group",
+			"x": -281,
+			"y": -75,
+			"width": 333,
+			"height": 600,
+			"canvasflowMermaidId": "Release",
+			"label": "Release"
+		},
+		{
+			"id": "d4d71265b1622308",
+			"type": "text",
+			"text": "PR merged",
+			"x": -18,
+			"y": -675,
+			"width": 170,
+			"height": 60,
+			"canvasflowShape": "terminator",
+			"canvasflowMermaidId": "Merge"
+		},
+		{
+			"id": "78bf7cd176e61d81",
+			"type": "text",
+			"text": "Build and run tests",
+			"x": -43,
+			"y": -495,
+			"width": 220,
+			"height": 60,
+			"canvasflowShape": "rectangle",
+			"canvasflowMermaidId": "Build"
+		},
+		{
+			"id": "bf36a5b721b4b6c2",
+			"type": "text",
+			"text": "Tests pass?",
+			"x": -110,
+			"y": -315,
+			"width": 210,
+			"height": 120,
+			"canvasflowShape": "diamond",
+			"canvasflowMermaidId": "Passed"
+		},
+		{
+			"id": "8ac5b8e7128b3e5d",
+			"type": "text",
+			"text": "Fix the build",
+			"x": 112,
+			"y": 435,
+			"width": 170,
+			"height": 60,
+			"canvasflowShape": "rectangle",
+			"canvasflowMermaidId": "Fix"
+		},
+		{
+			"id": "e8d32e82a115272a",
+			"type": "text",
+			"text": "Deploy to staging",
+			"x": -208,
+			"y": -45,
+			"width": 200,
+			"height": 60,
+			"canvasflowShape": "rectangle",
+			"canvasflowMermaidId": "Staging"
+		},
+		{
+			"id": "1fb69217638173dd",
+			"type": "text",
+			"text": "Smoke tests OK?",
+			"x": -238,
+			"y": 165,
+			"width": 260,
+			"height": 120,
+			"canvasflowShape": "diamond",
+			"canvasflowMermaidId": "Smoke"
+		},
+		{
+			"id": "785ddfd52185ca9e",
+			"type": "text",
+			"text": "Deploy to production",
+			"x": -251,
+			"y": 435,
+			"width": 230,
+			"height": 60,
+			"canvasflowShape": "rectangle",
+			"canvasflowMermaidId": "Prod"
+		},
+		{
+			"id": "05157cefb8fc8cd3",
+			"type": "text",
+			"text": "Live",
+			"x": -221,
+			"y": 615,
+			"width": 170,
+			"height": 60,
+			"canvasflowShape": "terminator",
+			"canvasflowMermaidId": "Live",
+			"color": "4"
+		}
+	],
+	"edges": [
+		{
+			"id": "64d7166de87011f1",
+			"fromNode": "d4d71265b1622308",
+			"fromSide": "bottom",
+			"toNode": "78bf7cd176e61d81",
+			"toSide": "top"
+		},
+		{
+			"id": "bb095c79f23e3c25",
+			"fromNode": "78bf7cd176e61d81",
+			"fromSide": "bottom",
+			"toNode": "bf36a5b721b4b6c2",
+			"toSide": "top"
+		},
+		{
+			"id": "1bf4044ebab8cfdf",
+			"fromNode": "bf36a5b721b4b6c2",
+			"fromSide": "bottom",
+			"toNode": "e8d32e82a115272a",
+			"toSide": "top",
+			"label": "yes"
+		},
+		{
+			"id": "09353fb978836bc5",
+			"fromNode": "bf36a5b721b4b6c2",
+			"fromSide": "bottom",
+			"toNode": "8ac5b8e7128b3e5d",
+			"toSide": "top",
+			"label": "no",
+			"canvasflowLine": {
+				"style": "dotted"
+			}
+		},
+		{
+			"id": "512a00440d9df143",
+			"fromNode": "8ac5b8e7128b3e5d",
+			"fromSide": "right",
+			"toNode": "78bf7cd176e61d81",
+			"toSide": "right"
+		},
+		{
+			"id": "f6c001e9b7d87d4c",
+			"fromNode": "e8d32e82a115272a",
+			"fromSide": "bottom",
+			"toNode": "1fb69217638173dd",
+			"toSide": "top"
+		},
+		{
+			"id": "34a70eb8e382b550",
+			"fromNode": "1fb69217638173dd",
+			"fromSide": "bottom",
+			"toNode": "785ddfd52185ca9e",
+			"toSide": "top",
+			"label": "yes"
+		},
+		{
+			"id": "c41d703054ca8dfd",
+			"fromNode": "1fb69217638173dd",
+			"fromSide": "bottom",
+			"toNode": "8ac5b8e7128b3e5d",
+			"toSide": "top",
+			"label": "no",
+			"canvasflowLine": {
+				"style": "dotted"
+			}
+		},
+		{
+			"id": "0efbf78120510cef",
+			"fromNode": "785ddfd52185ca9e",
+			"fromSide": "bottom",
+			"toNode": "05157cefb8fc8cd3",
+			"toSide": "top"
+		}
+	],
+	"canvasflowMermaidLink": {
+		"id": "c0ffee42",
+		"note": "Deploy.md"
+	}
+}

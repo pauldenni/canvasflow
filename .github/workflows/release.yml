@@ -1,0 +1,56 @@
+# Builds a release when you push a tag that matches the version in manifest.json
+# (for example `git tag 0.6.0 && git push origin 0.6.0`).
+#
+# Makes a draft GitHub release with the plugin files Obsidian installs
+# (main.js, manifest.json, styles.css) and the agent skill as a ZIP. Write the
+# release notes on GitHub, then publish the draft.
+name: Release
+
+on:
+  push:
+    tags:
+      - "*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Check the tag matches manifest.json and versions.json
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          version="$(node -p "require('./manifest.json').version")"
+          if [ "$tag" != "$version" ]; then
+            echo "Tag $tag doesn't match manifest.json version $version" >&2
+            exit 1
+          fi
+          node -e "const v=require('./versions.json'); if (!v['$version']) { console.error('versions.json has no entry for $version'); process.exit(1); }"
+
+      - name: Build
+        run: |
+          npm ci
+          npm run build
+
+      - name: Zip the agent skill
+        run: |
+          cd skill
+          zip -r ../canvasflow-skill.zip canvasflow
+
+      - name: Make a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --draft \
+            --title "CanvasFlow $GITHUB_REF_NAME" \
+            --notes "Install the plugin from Obsidian's community plugins. To make flowcharts with an AI assistant, download canvasflow-skill.zip and unzip it into your skills folder (see the README)." \
+            main.js manifest.json styles.css canvasflow-skill.zip

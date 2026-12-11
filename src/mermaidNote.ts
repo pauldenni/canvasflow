@@ -14,6 +14,7 @@
  */
 
 import { MarkdownView, Notice, Plugin, TFile, normalizePath, setIcon, setTooltip } from "obsidian";
+import { clearCanvasFlowMarks } from "./cleanup";
 import { MermaidBlock, blockAtLine, findMermaidBlocks, newLinkId, writeBlock } from "./mermaidBlocks";
 import { canvasToMermaid } from "./mermaidExport";
 import { mermaidToCanvas } from "./mermaidImport";
@@ -68,6 +69,10 @@ export class MermaidNoteEditor {
     // view has neither. Live preview draws Mermaid without post processors, so
     // the button is added when the pointer first moves over the chart.
     plugin.registerDomEvent(document, "mouseover", evt => this.addLivePreviewButton(evt));
+    // Take the "Edit as a canvas" buttons off open notes when the plugin is turned off.
+    plugin.register(() => {
+      for (const leaf of plugin.app.workspace.getLeavesOfType("markdown")) clearCanvasFlowMarks(leaf.view.containerEl);
+    });
 
     plugin.registerEvent(vault.on("modify", file => {
       if (!(file instanceof TFile)) return;

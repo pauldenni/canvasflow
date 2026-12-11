@@ -1,6 +1,7 @@
 import { Menu, Notice, Plugin, setIcon, setTooltip } from "obsidian";
 import { SHAPES, SHAPES_BY_ID, SHAPE_KEY, SHAPE_STROKE, ShapeDef, buildShapeIcon, buildShapeSvg, drawShape } from "./shapeGeometry";
 import { LineStyle, LineTools, showStrokeMenu } from "./lineTools";
+import { clearCanvasFlowMarks } from "./cleanup";
 
 /**
  * Extra tools in the Obsidian Canvas card action bar:
@@ -42,6 +43,7 @@ const SHAPE_LINE_KEY = "canvasflowShapeLine";
 const SHAPE_SVG_CLASS = "canvasflow-shape";
 const SHAPE_ADD_BUTTON_CLASS = "canvasflow-shape-add";
 const PICKER_CLASS = "canvasflow-shape-picker";
+const MERMAID_PANEL_BUTTON_CLASS = "canvasflow-mermaid-panel-button";
 /** Per-node caches, stored on the node object. */
 const NODE_SHAPE = "__canvasflowShape";
 const NODE_SHAPE_KEY = "__canvasflowShapeKey";
@@ -73,6 +75,8 @@ export class CardTools {
     private formattingEnabled: () => boolean,
     /** Copies the selection as Mermaid code; `asCodeBlock` wraps it for pasting into a note. */
     private copyAsMermaid?: (canvas: AnyObj, asCodeBlock: boolean) => void,
+    /** Opens (or reveals) the Mermaid code panel in the right sidebar. */
+    private openMermaidPanel?: () => void,
   ) {
     this.lines = new LineTools(
       (proto, method, wrap) => this.patchProto(proto, method, wrap),
@@ -82,6 +86,7 @@ export class CardTools {
 
   load() {
     this.plugin.register(() => this.closePicker?.());
+    this.plugin.register(() => this.cleanUp());
     const { workspace } = this.plugin.app;
     const sweep = () => this.attachToOpenCanvases();
     workspace.onLayoutReady(sweep);
@@ -96,6 +101,37 @@ export class CardTools {
       this.applyAll(canvas);
       try { canvas.menu?.render?.(); } catch {}
     }
+  }
+
+  /**
+   * The plugin is being turned off: take shapes, styling and buttons off every
+   * open canvas, so it looks the way it does without CanvasFlow straight away
+   * instead of after it's reopened.
+   */
+  private cleanUp() {
+    const leaves = this.plugin.app.workspace.getLeavesOfType("canvas");
+    const canvases: AnyObj[] = [];
+    for (const leaf of leaves) {
+      const view = leaf.view as AnyObj;
+      const canvas = view?.canvas;
+      if (canvas) canvases.push(canvas);
+      for (const node of canvas?.nodes instanceof Map ? canvas.nodes.values() : []) {
+        node[NODE_SHAPE] = undefined;
+        node[NODE_SHAPE_KEY] = undefined;
+      }
+      clearCanvasFlowMarks(view?.containerEl);
+    }
+    // Redraw once every patched method has been restored (they're restored by
+    // other unload callbacks, which may run after this one), so lines go back
+    // to Obsidian's own curves and arrowheads, and the action bar to its own buttons.
+    window.setTimeout(() => {
+      for (const canvas of canvases) {
+        for (const edge of canvas.edges instanceof Map ? canvas.edges.values() : []) {
+          try { edge.render?.(); } catch {}
+        }
+        try { canvas.menu?.render?.(); } catch {}
+      }
+    }, 0);
   }
 
   private getOpenCanvases(): AnyObj[] {
@@ -166,6 +202,7 @@ export class CardTools {
 
     this.addShapeButton(canvas);
     this.lines.patchCanvas(canvas);
+    this.addMermaidPanelButton(canvas);
   }
 
   /** Patch the node's class once (per card type) and apply its current styling. */
@@ -663,6 +700,26 @@ export class CardTools {
         onDrag: (evt, shape) => this.dragShape(canvas, evt, shape),
         onClose: () => button.removeClass("is-active"),
       });
+    });
+    bar.appendChild(button);
+    this.plugin.register(() => button.remove());
+  }
+
+  /** The button at the end of the bar at the bottom of the canvas that opens the Mermaid code panel. */
+  private addMermaidPanelButton(canvas: AnyObj) {
+    if (!this.openMermaidPanel) return;
+    const bar: HTMLElement | undefined = canvas.cardMenuEl ?? canvas.wrapperEl?.querySelector?.(".canvas-card-menu");
+    if (!bar || bar.querySelector(`.${MERMAID_PANEL_BUTTON_CLASS}`)) return;
+
+    const button = document.createElement("div");
+    button.className = `canvas-card-menu-button ${MERMAID_PANEL_BUTTON_CLASS}`;
+    button.setAttribute("aria-label", "Open Mermaid code panel");
+    setIcon(button, "code");
+    setTooltip(button, "Open Mermaid code panel", { placement: "top" });
+    button.addEventListener("click", evt => {
+      evt.preventDefault();
+      evt.stopPropagation();
+      this.openMermaidPanel?.();
     });
     bar.appendChild(button);
     this.plugin.register(() => button.remove());

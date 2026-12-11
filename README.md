@@ -1,17 +1,50 @@
 # CanvasFlow - Obsidian Plugin
 
-CanvasFlow is an Obsidian plugin for flowcharts on Canvas. Edit Mermaid flowcharts by drawing them on Canvas, and turn any canvas flowchart into Mermaid code. Switch seamlessly between writing Mermaid code and editing directly on the canvas. It builds on what Obsidian already has: your flowcharts are ordinary Canvas files and ordinary Mermaid code blocks in your notes, so they keep working anywhere Obsidian does, with or without the plugin.
+CanvasFlow is an Obsidian plugin for flowcharts on Canvas. Edit Mermaid flowcharts by drawing them on Canvas, and turn any canvas flowchart into Mermaid code. Switch seamlessly between writing Mermaid code and editing directly on the canvas. It builds on what Obsidian already has: your flowcharts are ordinary Canvas files and ordinary Mermaid code blocks in your notes, so they keep working anywhere Obsidian does, with or without the plugin. And it comes with an agent skill, so you can describe a flowchart in plain language and have your AI assistant draw it for you.
 
+- **Make flowcharts with AI:** an agent skill teaches Claude and other AI assistants to build CanvasFlow canvases and Mermaid flowcharts from a plain-language description, and to edit the ones you have without breaking them.
 - **Mermaid, both ways:** a live code panel beside the canvas, visual editing of the Mermaid blocks in your notes, and copying or adding flowcharts as code.
 - **Diagramming tools:** 28 shapes, line styles (dashed, dotted, thickness, straight and elbow lines), movable line labels, text formatting and card locking.
-- **Focus mode:** glide between cards and center the one you click, for walking through a diagram.
+- **CanvasFlow Focus:** glide between cards and center the one you click, for walking through a diagram.
 - **Built on Obsidian's own features:** no new file format and no separate editor. Canvases stay standard `.canvas` files, and Mermaid stays in standard code blocks that Obsidian draws itself.
+
+## Make flowcharts with AI
+
+Describe the flowchart you want, and let your AI assistant draw it. The [`skill/canvasflow`](skill/canvasflow) folder is an [Agent Skill](https://agentskills.io): instructions that teach an AI assistant how CanvasFlow works, so what it makes looks right in Obsidian the first time.
+
+Ask in plain language, for example:
+
+- "Make a flowchart of our customer onboarding process as a canvas."
+- "Add a flowchart of how we handle refunds to Refunds.md."
+- "Turn this Mermaid code into a canvas."
+- "Add a rollback step to the deploy flowchart."
+- "Rearrange Support process.canvas so it reads left to right."
+
+With the skill, the assistant:
+
+- **Picks the right format:** a canvas for diagrams you'll arrange by hand, a Mermaid block for charts that live in a note.
+- **Uses CanvasFlow's features:** the right shape for each step (rounded ends for start and finish, diamonds for decisions), elbow lines, dashed and dotted lines, labels and colors, sized and spaced so labels fit and cards don't overlap.
+- **Edits safely:** it leaves locked cards where they are, keeps a note's Mermaid block linked to its canvas, and keeps the fields it doesn't need to change.
+- **Checks its work:** the skill includes `scripts/check_canvas.py`, which checks a `.canvas` file for mistakes before you open it.
+
+Everything it writes is a standard Canvas file or Mermaid block, so it opens in Obsidian with or without the plugin. It works alongside Obsidian's own [`json-canvas` skill](https://github.com/obsidianmd/obsidian-skills).
+
+### Install the skill
+
+Download `canvasflow-skill.zip` from the [latest release](https://github.com/pauldenni/canvasflow/releases/latest) and unzip it, which gives you a `canvasflow` folder. (Or take the `skill/canvasflow` folder from this repository.) Then:
+
+- **Claude Code:** copy the folder to `~/.claude/skills/canvasflow` to use it everywhere, or to `.claude/skills/canvasflow` in your vault to use it only there. Start Claude Code in your vault folder and ask for a flowchart.
+- **Other AI assistants that support Agent Skills:** put the folder wherever they look for skills.
+
+The skill doesn't come with the plugin when you install it from Obsidian; it's a separate download.
+
+To try it out, [`skill/testing`](skill/testing) has a ready-made test vault and a checklist of prompts.
 
 ## Mermaid code panel
 
 See the canvas you're working on as Mermaid flowchart code, live in both directions, in the right sidebar.
 
-Open the command palette and run **Open Mermaid code panel**. The panel follows whichever canvas you're working in.
+Click the **Open Mermaid code panel** button (`</>`) at the end of the bar at the bottom of the canvas, or run **Open Mermaid code panel** from the command palette. The panel follows whichever canvas you're working in.
 
 - **Draw on the canvas** and the code updates: add, move, connect, relabel, recolor or delete cards and lines.
 - **Edit the code** and the canvas updates a moment after you stop typing. A line under the code says what changed.
@@ -135,7 +168,7 @@ Select a text card and use the extra buttons in its action bar:
 - **Align**: left, center or right.
 - **Bold** and **Italic**: toggle for the whole card.
 
-Formatting applies to text cards only (not notes, images or links) and works whether or not CanvasFlow mode is on. With several cards selected, it applies to all of the selected text cards. It is saved in the `.canvas` file as a `canvasflowText` field on each card, so it survives reloads, copy/paste and undo. Other apps that open the file ignore the field and show plain text.
+Formatting applies to text cards only (not notes, images or links) and works whether or not CanvasFlow Focus is on. With several cards selected, it applies to all of the selected text cards. It is saved in the `.canvas` file as a `canvasflowText` field on each card, so it survives reloads, copy/paste and undo. Other apps that open the file ignore the field and show plain text.
 
 You can turn the buttons off in settings under "Card text formatting".
 
@@ -150,12 +183,12 @@ Select any card (text, note, image, link or group) and click the lock button in 
 
 Dragging a selection that includes locked cards moves only the unlocked ones. Click the lock button again to unlock. Undo and redo work as usual. Like formatting, the lock is saved in the `.canvas` file (`canvasflowLocked`).
 
-## CanvasFlow mode
+## CanvasFlow Focus
 
-- Toggle CanvasFlow mode with the ribbon icon or the "Toggle CanvasFlow Mode" command.
+- Turn CanvasFlow Focus on and off with the ribbon icon or the "Toggle CanvasFlow Focus" command. It only changes how clicking a card moves the view: shapes, line styles and the other CanvasFlow tools work whether it's on or off.
 - Click a card to zoom in and center it, from any zoom level. Set how much of the screen it fills under "Focused card size" in settings.
-- Pan and zoom the canvas freely, the same as outside CanvasFlow mode. Dragging a card doesn't focus it.
-- Click another card to glide to it. Press Escape, or use the floating "Back to canvas" button, to leave focus and zoom out to show every card. CanvasFlow mode stays on. Clicking the blank canvas does nothing. Delete or Backspace deletes the selected card as usual, and you stay where you are.
+- Pan and zoom the canvas freely, the same as with CanvasFlow Focus off. Dragging a card doesn't focus it.
+- Click another card to glide to it. Press Escape, or use the floating "Back to canvas" button, to leave focus and zoom out to show every card. CanvasFlow Focus stays on. Clicking the blank canvas does nothing. Delete or Backspace deletes the selected card as usual, and you stay where you are.
 - Run "Show CanvasFlow diagnostics" to inspect your local Obsidian Canvas internals.
 
 ## Install for local testing
@@ -174,9 +207,15 @@ Dragging a selection that includes locked cards moves only the unlocked ones. Cl
 
 If you keep the code somewhere else, the build can copy the plugin into your vault for you. Create a file called `.vault-plugin-dir` next to `package.json` with one line, the full path to your vault's `.obsidian/plugins/canvasflow` folder. Every `npm run build` (and every rebuild under `npm run dev`) then copies `main.js`, `manifest.json` and `styles.css` there. The file is not committed, so each computer has its own.
 
+## Releasing
+
+1. Set the new version in `manifest.json` and add it to `versions.json` with the minimum Obsidian version (`minAppVersion`).
+2. Commit, then tag the commit with the version, with no `v` in front, and push the tag: `git tag 0.6.0 && git push origin 0.6.0`.
+3. The release workflow checks that the tag matches both files, builds the plugin, and makes a draft GitHub release with `main.js`, `manifest.json`, `styles.css` and `canvasflow-skill.zip`. Write the release notes on GitHub and publish it.
+
 ## Commands
 
-- Toggle CanvasFlow Mode
+- Toggle CanvasFlow Focus
 - Focus selected Canvas card
 - Back to canvas (exit focus)
 - Show CanvasFlow diagnostics
@@ -185,3 +224,7 @@ If you keep the code somewhere else, the build can copy the plugin into your vau
 - Add Mermaid flowchart to canvas
 - Open Mermaid code panel
 - Edit Mermaid block as a canvas (in a note, with the cursor in a Mermaid block)
+
+## License
+
+MIT. See [LICENSE](LICENSE).
