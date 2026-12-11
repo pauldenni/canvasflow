@@ -43,6 +43,7 @@ const SHAPE_LINE_KEY = "canvasflowShapeLine";
 const SHAPE_SVG_CLASS = "canvasflow-shape";
 const SHAPE_ADD_BUTTON_CLASS = "canvasflow-shape-add";
 const PICKER_CLASS = "canvasflow-shape-picker";
+const MERMAID_PANEL_BUTTON_CLASS = "canvasflow-mermaid-panel-button";
 /** Per-node caches, stored on the node object. */
 const NODE_SHAPE = "__canvasflowShape";
 const NODE_SHAPE_KEY = "__canvasflowShapeKey";
@@ -74,6 +75,8 @@ export class CardTools {
     private formattingEnabled: () => boolean,
     /** Copies the selection as Mermaid code; `asCodeBlock` wraps it for pasting into a note. */
     private copyAsMermaid?: (canvas: AnyObj, asCodeBlock: boolean) => void,
+    /** Opens (or reveals) the Mermaid code panel in the right sidebar. */
+    private openMermaidPanel?: () => void,
   ) {
     this.lines = new LineTools(
       (proto, method, wrap) => this.patchProto(proto, method, wrap),
@@ -199,6 +202,7 @@ export class CardTools {
 
     this.addShapeButton(canvas);
     this.lines.patchCanvas(canvas);
+    this.addMermaidPanelButton(canvas);
   }
 
   /** Patch the node's class once (per card type) and apply its current styling. */
@@ -696,6 +700,26 @@ export class CardTools {
         onDrag: (evt, shape) => this.dragShape(canvas, evt, shape),
         onClose: () => button.removeClass("is-active"),
       });
+    });
+    bar.appendChild(button);
+    this.plugin.register(() => button.remove());
+  }
+
+  /** The button at the end of the bar at the bottom of the canvas that opens the Mermaid code panel. */
+  private addMermaidPanelButton(canvas: AnyObj) {
+    if (!this.openMermaidPanel) return;
+    const bar: HTMLElement | undefined = canvas.cardMenuEl ?? canvas.wrapperEl?.querySelector?.(".canvas-card-menu");
+    if (!bar || bar.querySelector(`.${MERMAID_PANEL_BUTTON_CLASS}`)) return;
+
+    const button = document.createElement("div");
+    button.className = `canvas-card-menu-button ${MERMAID_PANEL_BUTTON_CLASS}`;
+    button.setAttribute("aria-label", "Open Mermaid code panel");
+    setIcon(button, "code");
+    setTooltip(button, "Open Mermaid code panel", { placement: "top" });
+    button.addEventListener("click", evt => {
+      evt.preventDefault();
+      evt.stopPropagation();
+      this.openMermaidPanel?.();
     });
     bar.appendChild(button);
     this.plugin.register(() => button.remove());

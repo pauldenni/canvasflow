@@ -23,6 +23,7 @@ const OWN_ELEMENTS = [
   ".canvasflow-shape-add",
   ".canvasflow-shape-picker",
   ".canvasflow-mermaid-edit",
+  ".canvasflow-mermaid-panel-button",
 ].join(", ");
 
 /** Remove everything CanvasFlow added inside `root`, including in editor iframes there. */

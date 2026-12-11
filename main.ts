@@ -65,6 +65,7 @@ export default class CanvasFlowPlugin extends Plugin {
       this,
       () => this.settings.showCardFormatting,
       (canvas, asCodeBlock) => this.copyAsMermaid(asCodeBlock, canvas),
+      () => void this.openMermaidPanel(),
     );
     this.cardTools.load();
 
