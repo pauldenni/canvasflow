@@ -110,7 +110,7 @@ export function parseClassDiagram(source: string): Flowchart {
       namespace = id;
       continue;
     }
-    if ((m = /^class\s+([^\s{\[:]+)(?:\["[^"]*"\])?(?::::[\w-]+)?\s*(\{)?\s*(\})?$/.exec(text))) {
+    if ((m = /^class\s+([^\s{[:]+)(?:\["[^"]*"\])?(?::::[\w-]+)?\s*(\{)?\s*(\})?$/.exec(text))) {
       const id = touch(m[1], line);
       if (m[2] && !m[3]) open = id;
       continue;

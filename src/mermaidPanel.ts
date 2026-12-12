@@ -73,7 +73,7 @@ export class MermaidPanel extends ItemView {
     setIcon(copy, "copy");
     setTooltip(copy, "Copy the code");
     copy.setAttribute("aria-label", "Copy the code");
-    copy.addEventListener("click", () => this.copyCode());
+    copy.addEventListener("click", () => void this.copyCode());
 
     this.input = this.bodyEl.createEl("textarea", { cls: "canvasflow-mermaid-input canvasflow-mermaid-code" });
     this.input.spellcheck = false;

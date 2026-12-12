@@ -65,7 +65,7 @@ export class LineLabels {
       if (edge) edges.add(edge);
     }
     for (const edge of edges) {
-      try { this.layout(edge); } catch {}
+      try { this.layout(edge); } catch { /* ignore */ }
     }
   });
 
@@ -102,7 +102,7 @@ export class LineLabels {
       try {
         self.wireNative(this);
         self.placeNative(this);
-      } catch {}
+      } catch { /* ignore */ }
       return result;
     });
 
@@ -112,7 +112,7 @@ export class LineLabels {
       try {
         for (const handle of self.handles(this).slice()) self.finishEditing(this, handle);
         self.dropStalePos(this);
-      } catch {}
+      } catch { /* ignore */ }
       return result;
     });
 
@@ -120,7 +120,7 @@ export class LineLabels {
       try {
         self.removeHandles(this);
         self.edges.delete(this);
-      } catch {}
+      } catch { /* ignore */ }
       return orig.apply(this, args);
     });
 
@@ -246,11 +246,11 @@ export class LineLabels {
         const normal = size > 0 ? { x: -(b.y - a.y) / size, y: (b.x - a.x) / size } : { x: 0, y: -1 };
         return { point: { x: p.x, y: p.y }, normal };
       }
-    } catch {}
+    } catch { /* ignore */ }
     try {
       const center = edge.getCenter?.();
       if (center) return { point: { x: center.x, y: center.y }, normal: { x: 0, y: -1 } };
-    } catch {}
+    } catch { /* ignore */ }
     return null;
   }
 
@@ -327,7 +327,7 @@ export class LineLabels {
     const self = this;
     this.patchProto(Object.getPrototypeOf(label), "render", orig => function (this: AnyObj, ...args: any[]) {
       const result = orig.apply(this, args);
-      try { if (this.edge) self.placeNative(this.edge); } catch {}
+      try { if (this.edge) self.placeNative(this.edge); } catch { /* ignore */ }
       return result;
     });
 
@@ -337,7 +337,7 @@ export class LineLabels {
       set: pos => {
         this.setPos(edge, pos);
         // Back in the middle: let Obsidian place it.
-        try { label.render?.(); } catch {}
+        try { label.render?.(); } catch { /* ignore */ }
       },
     });
   }
@@ -413,7 +413,7 @@ export class LineLabels {
       if (!list[i]) return;
       list[i] = { ...list[i], text: textEl.innerText };
       this.setExtras(edge, list);
-      try { canvas.requestSave?.(false); } catch {}
+      try { canvas.requestSave?.(false); } catch { /* ignore */ }
     });
     textEl.addEventListener("keydown", evt => {
       if (evt.key !== "Escape" || !handle.editing) return;
@@ -442,7 +442,7 @@ export class LineLabels {
     for (const other of this.handles(edge).slice()) {
       if (other !== handle) this.finishEditing(edge, other);
     }
-    try { if (edge.labelElement?.isEditing) edge.labelElement.blur(); } catch {}
+    try { if (edge.labelElement?.isEditing) edge.labelElement.blur(); } catch { /* ignore */ }
 
     const { textEl } = handle;
     handle.editing = true;
@@ -476,7 +476,7 @@ export class LineLabels {
     // An emptied label is removed.
     if (!text.trim()) this.removeExtra(edge, handle);
     if (changed) {
-      try { edge.canvas.requestSave?.(); } catch {}
+      try { edge.canvas.requestSave?.(); } catch { /* ignore */ }
     }
   }
 
@@ -546,7 +546,7 @@ export class LineLabels {
           if (Math.hypot(evt.clientX - down.clientX, evt.clientY - down.clientY) < DRAG_THRESHOLD) return;
           dragging = true;
           wrapperEl.classList.add("is-dragging");
-          try { if (!canvas.selection?.has(edge)) canvas.selectOnly?.(edge); } catch {}
+          try { if (!canvas.selection?.has(edge)) canvas.selectOnly?.(edge); } catch { /* ignore */ }
         }
         evt.preventDefault();
         const at: Point = canvas.posFromEvt(evt);
@@ -562,7 +562,7 @@ export class LineLabels {
         suppressClick = true;
         doc.defaultView?.setTimeout(() => { suppressClick = false; }, 0);
         if (JSON.stringify(label.get()) !== before) {
-          try { canvas.requestSave?.(); } catch {}
+          try { canvas.requestSave?.(); } catch { /* ignore */ }
         }
       };
       doc.addEventListener("pointermove", move, true);

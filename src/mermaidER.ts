@@ -43,7 +43,7 @@ const ATTRIBUTE = /^(\S+)\s+(\S+)((?:\s+(?:PK|FK|UK)(?:\s*,\s*(?:PK|FK|UK))*)?)(
 
 /** An attribute line, the same however it was written: `type name [PK, FK] ["comment"]`. */
 export function normalAttribute(line: string): string {
-  const clean = (s: string) => s.replace(/[^\p{L}\p{N}_\-\[\]()]+/gu, "_");
+  const clean = (s: string) => s.replace(/[^\p{L}\p{N}_\-[\]()]+/gu, "_");
   const m = ATTRIBUTE.exec(line.trim());
   if (!m) {
     const words = line.trim().split(/\s+/).filter(Boolean);

@@ -135,7 +135,7 @@ export class MermaidNoteEditor {
 
   private async editFromEditor(view: MarkdownView, file: TFile, line: number) {
     // The file on disk can be a couple of seconds behind what's typed.
-    try { await view.save?.(); } catch {}
+    try { await view.save?.(); } catch { /* ignore */ }
     await this.edit(file, line, line);
   }
 
@@ -188,9 +188,9 @@ export class MermaidNoteEditor {
       const open = workspace.getLeavesOfType("canvas").find(leaf => (leaf.view as AnyObj)?.file === canvasFile);
       const leaf = open ?? workspace.getLeaf("split", "vertical");
       if (!open) await leaf.openFile(canvasFile);
-      workspace.revealLeaf(leaf);
+      await workspace.revealLeaf(leaf);
       window.setTimeout(() => {
-        try { (leaf.view as AnyObj)?.canvas?.zoomToFit?.(); } catch {}
+        try { (leaf.view as AnyObj)?.canvas?.zoomToFit?.(); } catch { /* ignore */ }
       }, 100);
       new Notice(`Editing the ${codecFor(kind).label} from "${file.basename}". Changes to the canvas are saved back to the note.`, 6000);
     } catch (err) {

@@ -99,7 +99,7 @@ export class CardTools {
   refreshAll() {
     for (const canvas of this.getOpenCanvases()) {
       this.applyAll(canvas);
-      try { canvas.menu?.render?.(); } catch {}
+      try { canvas.menu?.render?.(); } catch { /* ignore */ }
     }
   }
 
@@ -127,9 +127,9 @@ export class CardTools {
     window.setTimeout(() => {
       for (const canvas of canvases) {
         for (const edge of canvas.edges instanceof Map ? canvas.edges.values() : []) {
-          try { edge.render?.(); } catch {}
+          try { edge.render?.(); } catch { /* ignore */ }
         }
-        try { canvas.menu?.render?.(); } catch {}
+        try { canvas.menu?.render?.(); } catch { /* ignore */ }
       }
     }, 0);
   }
@@ -194,10 +194,10 @@ export class CardTools {
       this.patchProto(Object.getPrototypeOf(menu), "render", orig => function (this: AnyObj, ...args: any[]) {
         const result = orig.apply(this, args);
         try { self.renderButtons(this); } catch (err) { console.error("[CanvasFlow] card buttons", err); }
-        try { self.centerMenu(this); } catch {}
+        try { self.centerMenu(this); } catch { /* ignore */ }
         return result;
       });
-      try { menu.render?.(); } catch {}
+      try { menu.render?.(); } catch { /* ignore */ }
     }
 
     this.addShapeButton(canvas);
@@ -236,7 +236,7 @@ export class CardTools {
     // Editing opens the text in an iframe; carry the card's formatting into it.
     this.patchProto(proto, "startEditing", orig => function (this: AnyObj, ...args: any[]) {
       const result = orig.apply(this, args);
-      try { self.syncEditorSoon(this); } catch {}
+      try { self.syncEditorSoon(this); } catch { /* ignore */ }
       return result;
     });
 
@@ -404,7 +404,11 @@ export class CardTools {
     const body = iframe?.contentDocument?.body;
     if (!body) return false;
 
-    this.setAttributes(body, this.styleAttributes(this.getShape(node), this.getStyle(node)));
+    const attrs = this.styleAttributes(this.getShape(node), this.getStyle(node));
+    this.setAttributes(body, attrs);
+    // The iframe's <html> gets the shape too, so the stylesheet can reach it without :has().
+    const html = body.ownerDocument.documentElement;
+    this.setAttributes(html, { "data-canvasflow-shape": attrs["data-canvasflow-shape"] });
     return true;
   }
 
@@ -415,7 +419,7 @@ export class CardTools {
       const result = orig.apply(this, args);
       const node = this.owner?.node;
       if (node) {
-        try { self.syncEditor(node); } catch {}
+        try { self.syncEditor(node); } catch { /* ignore */ }
       }
       return result;
     });
@@ -486,9 +490,9 @@ export class CardTools {
     if (!nodes.length) return;
     for (const node of nodes) change(node);
 
-    try { canvas.pushHistory?.(canvas.getData()); } catch {}
-    try { canvas.requestSave?.(); } catch {}
-    try { canvas.menu?.render?.(); } catch {}
+    try { canvas.pushHistory?.(canvas.getData()); } catch { /* ignore */ }
+    try { canvas.requestSave?.(); } catch { /* ignore */ }
+    try { canvas.menu?.render?.(); } catch { /* ignore */ }
   }
 
   // ---------- action bar ----------
@@ -678,7 +682,7 @@ export class CardTools {
     const bar: HTMLElement | undefined = canvas.cardMenuEl ?? canvas.wrapperEl?.querySelector?.(".canvas-card-menu");
     if (!bar || bar.querySelector(`.${SHAPE_ADD_BUTTON_CLASS}`)) return;
 
-    const button = document.createElement("div");
+    const button = createDiv();
     button.className = `canvas-card-menu-button ${SHAPE_ADD_BUTTON_CLASS}`;
     button.setAttribute("aria-label", "Add shape");
     setIcon(button, "shapes");
@@ -711,7 +715,7 @@ export class CardTools {
     const bar: HTMLElement | undefined = canvas.cardMenuEl ?? canvas.wrapperEl?.querySelector?.(".canvas-card-menu");
     if (!bar || bar.querySelector(`.${MERMAID_PANEL_BUTTON_CLASS}`)) return;
 
-    const button = document.createElement("div");
+    const button = createDiv();
     button.className = `canvas-card-menu-button ${MERMAID_PANEL_BUTTON_CLASS}`;
     button.setAttribute("aria-label", "Open Mermaid code panel");
     setIcon(button, "code");
@@ -738,7 +742,7 @@ export class CardTools {
     if (!node) return;
     this.watchNode(node);
     this.updateData(node, { [SHAPE_KEY]: shape.id });
-    try { canvas.requestSave?.(); } catch {}
+    try { canvas.requestSave?.(); } catch { /* ignore */ }
 
     // Same as a new standard card: select it and start typing the label.
     try {
@@ -746,7 +750,7 @@ export class CardTools {
       node.render?.();
       canvas.selectOnly?.(node);
       node.startEditing?.();
-    } catch {}
+    } catch { /* ignore */ }
   }
 
   /** Drag a shape out of the picker onto the canvas, like the native add-card button. */
@@ -754,7 +758,7 @@ export class CardTools {
     if (canvas.readonly || typeof canvas.dragTempNode !== "function") return;
     canvas.dragTempNode(evt, { ...shape.size }, (pos: { x: number; y: number }) => {
       this.closePicker?.();
-      try { canvas.deselectAll?.(); } catch {}
+      try { canvas.deselectAll?.(); } catch { /* ignore */ }
       this.createShape(canvas, shape, pos);
     });
   }
@@ -845,7 +849,7 @@ export class CardTools {
   }
 
   private makeButton(icon: string, label: string, active = false): HTMLButtonElement {
-    const btn = document.createElement("button");
+    const btn = createEl("button");
     btn.type = "button";
     btn.className = `clickable-icon ${BUTTON_CLASS}`;
     btn.setAttribute("aria-label", label);

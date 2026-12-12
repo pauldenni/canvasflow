@@ -36,7 +36,7 @@ export function clearCanvasFlowMarks(root: Element | Document | null | undefined
     root.querySelectorAll("*").forEach(el => elements.push(el));
     for (const el of elements) clearMarks(el);
     root.querySelectorAll("iframe").forEach(frame => {
-      try { clearCanvasFlowMarks(frame.contentDocument?.body); } catch {}
+      try { clearCanvasFlowMarks(frame.contentDocument?.body); } catch { /* ignore */ }
     });
   } catch (err) {
     console.error("[CanvasFlow] clean up", err);

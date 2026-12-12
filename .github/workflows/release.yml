@@ -3,7 +3,9 @@
 #
 # Makes a draft GitHub release with the plugin files Obsidian installs
 # (main.js, manifest.json, styles.css) and the agent skill as a ZIP. Write the
-# release notes on GitHub, then publish the draft.
+# release notes on GitHub, then publish the draft. The plugin files get build
+# provenance attestations, so anyone can check they were built from this repo
+# (`gh attestation verify main.js --repo pauldenni/canvasflow`).
 name: Release
 
 on:
@@ -13,6 +15,8 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 jobs:
   release:
@@ -39,6 +43,14 @@ jobs:
         run: |
           npm ci
           npm run build
+
+      - name: Attest the plugin files' provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            main.js
+            manifest.json
+            styles.css
 
       - name: Zip the agent skill
         run: |

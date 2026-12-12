@@ -376,7 +376,7 @@ export function parseFlowchart(source: string): Flowchart {
     if ((m = /^subgraph\b\s*(.*)$/.exec(text))) {
       const spec = m[1].trim();
       let id = "", title = "";
-      const bracket = /^([^\s\[]+)\s*\[(.*)\]$/.exec(spec);
+      const bracket = /^([^\s[]+)\s*\[(.*)\]$/.exec(spec);
       if (bracket) { id = bracket[1]; title = cleanText(bracket[2]); }
       else if (/^[^\s"]+$/.test(spec)) { id = spec; title = spec; }
       else { id = `subGraph${unnamed++}`; title = cleanText(spec); }

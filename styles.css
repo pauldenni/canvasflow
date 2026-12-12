@@ -230,7 +230,7 @@ svg.canvasflow-shape .canvasflow-shape-lines {
 }
 
 /* Typing in a shape: no editor box, and the text stays in the middle like the label. */
-html:has(> body[data-canvasflow-shape]),
+html[data-canvasflow-shape],
 body[data-canvasflow-shape],
 body[data-canvasflow-shape] .markdown-embed-content,
 body[data-canvasflow-shape] .markdown-source-view,
@@ -239,13 +239,13 @@ body[data-canvasflow-shape] .cm-scroller {
   background-color: transparent !important;
 }
 
-html:has(> body[data-canvasflow-shape]),
+html[data-canvasflow-shape],
 body[data-canvasflow-shape] {
   height: 100%;
 }
 
 /* Match the iframe element's color scheme so Chrome keeps the iframe see-through. */
-html:has(> body[data-canvasflow-shape]) {
+html[data-canvasflow-shape] {
   color-scheme: normal;
 }
 

@@ -64,7 +64,7 @@ export default class CanvasFlowPlugin extends Plugin {
     this.cardTools = new CardTools(
       this,
       () => this.settings.showCardFormatting,
-      (canvas, asCodeBlock) => this.copyAsMermaid(asCodeBlock, canvas),
+      (canvas, asCodeBlock) => void this.copyAsMermaid(asCodeBlock, canvas),
       () => void this.openMermaidPanel(),
     );
     this.cardTools.load();
@@ -235,7 +235,7 @@ export default class CanvasFlowPlugin extends Plugin {
     // Only clicks on cards do anything. The blank canvas, the card action bar and other controls are left to Obsidian.
     if (target.closest(".canvas-menu-container, .canvas-menu, .canvas-controls, .canvas-card-menu, .menu")) return;
 
-    const nodeEl = target.closest(".canvas-node") as HTMLElement | null;
+    const nodeEl = target.closest<HTMLElement>(".canvas-node");
     if (!nodeEl) return;
 
     if (!this.settings.focusCardOnClick) return;
@@ -438,7 +438,7 @@ export default class CanvasFlowPlugin extends Plugin {
     try {
       const bbox = node.getBBox?.();
       if (bbox && [bbox.minX, bbox.minY, bbox.maxX, bbox.maxY].every((v: unknown) => typeof v === "number")) return bbox;
-    } catch {}
+    } catch { /* ignore */ }
 
     const { x, y, width, height } = node ?? {};
     if ([x, y, width, height].every((v: unknown) => typeof v === "number")) {
@@ -478,7 +478,7 @@ export default class CanvasFlowPlugin extends Plugin {
     }
 
     if (!this.statusEl) {
-      this.statusEl = document.createElement("div");
+      this.statusEl = createDiv();
       this.statusEl.className = "canvasflow-status";
       document.body.appendChild(this.statusEl);
     }
@@ -499,7 +499,7 @@ export default class CanvasFlowPlugin extends Plugin {
     }
 
     if (!this.backButtonEl) {
-      this.backButtonEl = document.createElement("button") as HTMLButtonElement;
+      this.backButtonEl = createEl("button");
       this.backButtonEl.className = "canvasflow-back-button";
       this.backButtonEl.type = "button";
       this.backButtonEl.textContent = "← Back to canvas";
@@ -518,7 +518,7 @@ export default class CanvasFlowPlugin extends Plugin {
    */
   private async copyAsMermaid(asCodeBlock: boolean, canvas: CanvasObject | null = this.getCanvasObject()) {
     let data: any = null;
-    try { data = canvas?.getData?.(); } catch {}
+    try { data = canvas?.getData?.(); } catch { /* ignore */ }
     if (!canvas || !data) {
       new Notice("Open a Canvas first");
       return;
@@ -558,7 +558,7 @@ export default class CanvasFlowPlugin extends Plugin {
       leaf = created;
       await leaf.setViewState({ type: MERMAID_VIEW_TYPE, active: true });
     }
-    workspace.revealLeaf(leaf);
+    await workspace.revealLeaf(leaf);
   }
 
   /** Ask for Mermaid code (starting from the clipboard when it holds some) and add it to the canvas. */
@@ -574,7 +574,7 @@ export default class CanvasFlowPlugin extends Plugin {
     }
 
     let clipboard = "";
-    try { clipboard = await navigator.clipboard.readText(); } catch {}
+    try { clipboard = await navigator.clipboard.readText(); } catch { /* ignore */ }
     const looksLikeDiagram = clipboard.trim().length > 0 && diagramKindOf(clipboard) !== null;
 
     new MermaidImportModal(this.app, looksLikeDiagram ? clipboard : "", code => this.addMermaidToCanvas(canvas, code)).open();
@@ -614,9 +614,9 @@ export default class CanvasFlowPlugin extends Plugin {
       canvas.deselectAll?.();
       created?.forEach?.((node: any) => canvas.select?.(node));
       canvas.zoomToSelection?.();
-    } catch {}
-    try { canvas.requestSave?.(); } catch {}
-    try { canvas.pushHistory?.(canvas.getData()); } catch {}
+    } catch { /* ignore */ }
+    try { canvas.requestSave?.(); } catch { /* ignore */ }
+    try { canvas.pushHistory?.(canvas.getData()); } catch { /* ignore */ }
 
     const cards = `${result.cardCount} ${result.cardCount === 1 ? "card" : "cards"}`;
     const lines = `${result.edges.length} ${result.edges.length === 1 ? "line" : "lines"}`;
@@ -737,7 +737,6 @@ class CanvasFlowSettingTab extends PluginSettingTab {
       .addSlider(slider => slider
         .setLimits(20, 90, 5)
         .setValue(this.plugin.settings.focusSize)
-        .setDynamicTooltip()
         .onChange(async value => {
           this.plugin.settings.focusSize = value;
           await this.plugin.saveSettings();

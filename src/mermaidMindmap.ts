@@ -215,7 +215,7 @@ function findRoot(cards: AnyObj[], edges: AnyObj[]): AnyObj | null {
 /** True when an idea can be written as its bare text and read back the same, with the same name. */
 function writesBare(node: AnyObj, name: string, text: string): boolean {
   if (node.type !== "text" || node.canvasflowShape) return false;
-  if (!text || text.includes("\n") || /[\[\](){}<>#&"`]|^::/.test(text) || text.trim() !== text) return false;
+  if (!text || text.includes("\n") || /[[\](){}<>#&"`]|^::/.test(text) || text.trim() !== text) return false;
   return nameFromText(text) === name;
 }
 

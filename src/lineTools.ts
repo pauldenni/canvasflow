@@ -141,7 +141,7 @@ export class LineTools {
         if (self.getPath(this) === "elbow") {
           self.redraw([...self.edgesOf(this, edge?.from?.node), ...self.edgesOf(this, edge?.to?.node)].filter(e => e !== edge));
         }
-      } catch {}
+      } catch { /* ignore */ }
       return result;
     });
     this.applyAll(canvas);
@@ -191,11 +191,11 @@ export class LineTools {
     canvas.data = data;
 
     for (const edge of this.getEdges(canvas)) {
-      try { edge.render?.(); } catch {}
+      try { edge.render?.(); } catch { /* ignore */ }
     }
     this.updatePathButton(canvas);
-    try { canvas.pushHistory?.(canvas.getData()); } catch {}
-    try { canvas.requestSave?.(); } catch {}
+    try { canvas.pushHistory?.(canvas.getData()); } catch { /* ignore */ }
+    try { canvas.requestSave?.(); } catch { /* ignore */ }
   }
 
   // ---------- rendering ----------
@@ -208,8 +208,8 @@ export class LineTools {
     // render() runs on data changes (color, ends, our options) and calls updatePath().
     this.patchProto(proto, "render", orig => function (this: AnyObj, ...args: any[]) {
       const result = orig.apply(this, args);
-      try { self.applyStyle(this); } catch {}
-      try { self.updatePathButton(this.canvas); } catch {}
+      try { self.applyStyle(this); } catch { /* ignore */ }
+      try { self.updatePathButton(this.canvas); } catch { /* ignore */ }
       try { self.labels.sync(this); } catch (err) { console.error("[CanvasFlow] line labels", err); }
       return result;
     });
@@ -221,7 +221,7 @@ export class LineTools {
       self.busy.add(this);
       try {
         try { self.reroute(this); } catch (err) { console.error("[CanvasFlow] line path", err); }
-        try { self.labels.layout(this); } catch {}
+        try { self.labels.layout(this); } catch { /* ignore */ }
       } finally {
         self.busy.delete(this);
       }
@@ -234,7 +234,7 @@ export class LineTools {
     });
 
     this.applyStyle(edge);
-    try { if (edge.initialized) edge.updatePath?.(); } catch {}
+    try { if (edge.initialized) edge.updatePath?.(); } catch { /* ignore */ }
     try { this.labels.watchEdge(edge); } catch (err) { console.error("[CanvasFlow] line labels", err); }
   }
 
@@ -346,8 +346,8 @@ export class LineTools {
         if (bend.value !== null) {
           // Dragged: both ends stay put, only the middle stretch moves.
           const value = Math.min(bend.max, Math.max(bend.min, bend.value));
-          const m1 = { ...start, [axis]: value } as Point;
-          const m2 = { ...end, [axis]: value } as Point;
+          const m1: Point = { ...start, [axis]: value };
+          const m2: Point = { ...end, [axis]: value };
           points = [start, m1, m2, end];
           handle = { bend, from: m1, to: m2 };
         } else if (
@@ -371,7 +371,7 @@ export class LineTools {
     const mid = path === "elbow" ? this.placeLabel(edge, points) : pointAlong(points, 0.5);
     const cp = { x: (8 * mid.x - bezier.from.x - bezier.to.x) / 6, y: (8 * mid.y - bezier.from.y - bezier.to.y) / 6 };
     edge.bezier = { ...bezier, cp1: cp, cp2: cp, path: d };
-    try { edge.labelElement?.render?.(); } catch {}
+    try { edge.labelElement?.render?.(); } catch { /* ignore */ }
   }
 
   // ---------- lines sharing a side ----------
@@ -382,7 +382,7 @@ export class LineTools {
     try {
       const found = canvas.getEdgesForNode?.(node);
       if (Array.isArray(found)) return found;
-    } catch {}
+    } catch { /* ignore */ }
     return this.getEdges(canvas).filter(e => e?.from?.node === node || e?.to?.node === node);
   }
 
@@ -390,7 +390,7 @@ export class LineTools {
   private redraw(edges: Iterable<AnyObj>) {
     for (const edge of new Set(edges)) {
       if (!edge || this.busy.has(edge)) continue;
-      try { edge.updatePath?.(); } catch {}
+      try { edge.updatePath?.(); } catch { /* ignore */ }
     }
   }
 
@@ -398,7 +398,7 @@ export class LineTools {
   private spreadBand(node: AnyObj, side: Side): number {
     if (isPointed(node, side)) return 0;
     let shape: unknown;
-    try { shape = node?.getData?.()?.[SHAPE_KEY]; } catch {}
+    try { shape = node?.getData?.()?.[SHAPE_KEY]; } catch { /* ignore */ }
     return typeof shape !== "string" || FLAT_SHAPES.has(shape) ? 1 : ROUNDED_BAND;
   }
 
@@ -471,7 +471,7 @@ export class LineTools {
     const old: Box | null | undefined = edge[LABEL_BOX];
     const text: unknown = edge.label;
     let moved = false;
-    try { moved = !!(edge.unknownData ?? edge.getData?.())?.[LABEL_POS_KEY]; } catch {}
+    try { moved = !!(edge.unknownData ?? edge.getData?.())?.[LABEL_POS_KEY]; } catch { /* ignore */ }
     if (typeof text !== "string" || !text.trim() || moved) {
       edge[LABEL_BOX] = null;
       if (old) this.afterReroute(edge, () => this.redraw(this.laterNeighbours(edge)));
@@ -549,7 +549,7 @@ export class LineTools {
       return;
     }
     if (!el || !this.bendHandles.has(el)) {
-      el = (edge.lineGroupEl as SVGElement).ownerDocument.createElementNS("http://www.w3.org/2000/svg", "path");
+      el = createSvg("path");
       el.classList.add(BEND_HANDLE_CLASS);
       edge[BEND_HANDLE] = el;
       this.bendHandles.add(el);
@@ -592,7 +592,7 @@ export class LineTools {
           if (Math.hypot(evt.clientX - down.clientX, evt.clientY - down.clientY) < BEND_DRAG_THRESHOLD) return;
           dragging = true;
           el.classList.add("is-dragging");
-          try { if (!canvas.selection?.has(edge)) canvas.selectOnly?.(edge); } catch {}
+          try { if (!canvas.selection?.has(edge)) canvas.selectOnly?.(edge); } catch { /* ignore */ }
         }
         evt.preventDefault();
         const at: Point = canvas.posFromEvt(evt);
@@ -601,7 +601,7 @@ export class LineTools {
         const snap = BEND_SNAP / (canvas.scale || 1);
         if (bend.snap !== undefined && Math.abs(value - bend.snap) <= snap) value = bend.snap;
         edge.unknownData = { ...(edge.unknownData ?? {}), [BEND_KEY]: bend.store(value) };
-        try { edge.updatePath?.(); } catch {}
+        try { edge.updatePath?.(); } catch { /* ignore */ }
       };
       const end = () => {
         doc.removeEventListener("pointermove", move, true);
@@ -612,7 +612,7 @@ export class LineTools {
         suppressClick = true;
         doc.defaultView?.setTimeout(() => { suppressClick = false; }, 0);
         if (JSON.stringify(edge.unknownData?.[BEND_KEY] ?? null) !== before) {
-          try { canvas.requestSave?.(); } catch {}
+          try { canvas.requestSave?.(); } catch { /* ignore */ }
         }
       };
       doc.addEventListener("pointermove", move, true);
@@ -636,9 +636,9 @@ export class LineTools {
 
     const update = (change: (o: LineOptions) => LineOptions) => {
       for (const edge of edges) this.setOptions(edge, change(this.getOptions(edge)));
-      try { canvas.pushHistory?.(canvas.getData()); } catch {}
-      try { canvas.requestSave?.(); } catch {}
-      try { canvas.menu?.render?.(); } catch {}
+      try { canvas.pushHistory?.(canvas.getData()); } catch { /* ignore */ }
+      try { canvas.requestSave?.(); } catch { /* ignore */ }
+      try { canvas.menu?.render?.(); } catch { /* ignore */ }
     };
 
     const button = makeButton("pencil-line", edges.length > 1 ? "Line styles" : "Line style", customized);
@@ -662,7 +662,7 @@ export class LineTools {
     const bar: HTMLElement | undefined = canvas.cardMenuEl ?? canvas.wrapperEl?.querySelector?.(".canvas-card-menu");
     if (!bar || bar.querySelector(`.${PATH_BUTTON_CLASS}`)) return;
 
-    const button = document.createElement("div");
+    const button = createDiv();
     button.className = `canvas-card-menu-button ${PATH_BUTTON_CLASS}`;
     button.addEventListener("click", evt => {
       evt.preventDefault();

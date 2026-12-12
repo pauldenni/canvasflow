@@ -426,7 +426,7 @@ export function mermaidToCanvas(source: string, center = { x: 0, y: 0 }): Mermai
   }
 
   const edges: AnyObj[] = [];
-  for (const edge of chart.edges as FlowEdge[]) {
+  for (const edge of chart.edges) {
     const from = rects.get(edge.from), to = rects.get(edge.to);
     if (!from || !to) continue;
     edges.push(lineFor(edge, canvasIds.get(edge.from)!, canvasIds.get(edge.to)!, chartSides(chart, from, to)));
