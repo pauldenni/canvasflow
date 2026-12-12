@@ -167,10 +167,7 @@ export class MermaidNoteEditor {
         if (data) {
           const result = syncCanvasFromMermaid(data, block.code);
           const link = data[LINK_KEY] ?? {};
-          if (result.changed || link.note !== file.path) {
-            const next = { ...result.data, [LINK_KEY]: { id, note: file.path } };
-            await vault.modify(canvasFile, JSON.stringify(next, null, "\t"));
-          }
+          if (result.changed || link.note !== file.path) await this.writeCanvas(canvasFile, block.code, id, file.path);
         }
       } else {
         const chart = mermaidToCanvas(block.code, { x: 0, y: 0 });
@@ -327,8 +324,27 @@ export class MermaidNoteEditor {
       if (result.removesEverything || (result.cardsRemoved >= 4 && result.cardsRemoved * 2 > total)) continue;
       if (!this.mayWrite(id, file.basename)) continue;
 
-      const next = { ...result.data, [LINK_KEY]: { id, note: file.path } };
-      await vault.modify(canvasFile, JSON.stringify(next, null, "\t"));
+      await this.writeCanvas(canvasFile, block.code, id, file.path);
     }
+  }
+
+  /**
+   * Bring a linked canvas up to date with `code`, working on the file as it is when written
+   * (Vault.process), so a save in between isn't overwritten. Cards keep their place.
+   */
+  private async writeCanvas(canvasFile: TFile, code: string, id: string, notePath: string) {
+    await this.plugin.app.vault.process(canvasFile, current => {
+      const data = this.readCanvas(current);
+      if (!data) return current;
+      let result;
+      try {
+        result = syncCanvasFromMermaid(data, code);
+      } catch {
+        return current;
+      }
+      const link = data[LINK_KEY] ?? {};
+      if (!result.changed && link.id === id && link.note === notePath) return current;
+      return JSON.stringify({ ...result.data, [LINK_KEY]: { id, note: notePath } }, null, "\t");
+    });
   }
 }

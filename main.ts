@@ -1,4 +1,4 @@
-import { App, Modal, Notice, Plugin, PluginSettingTab, Setting } from "obsidian";
+import { App, ItemView, Modal, Notice, Plugin, PluginSettingTab, Setting } from "obsidian";
 import { CardTools } from "./src/cardTools";
 import { canvasToMermaid, codecFor, diagramKindOf } from "./src/mermaidDiagrams";
 import { mermaidToCanvas } from "./src/mermaidImport";
@@ -77,8 +77,8 @@ export default class CanvasFlowPlugin extends Plugin {
     });
 
     this.addCommand({
-      id: "toggle-canvasflow",
-      name: "Toggle CanvasFlow Focus",
+      id: "toggle-focus",
+      name: "Toggle focus",
       callback: () => this.toggleFlowMode(),
     });
 
@@ -92,12 +92,6 @@ export default class CanvasFlowPlugin extends Plugin {
       id: "zoom-back-out",
       name: "Back to canvas (exit focus)",
       callback: () => this.exitFocus(),
-    });
-
-    this.addCommand({
-      id: "show-canvasflow-diagnostics",
-      name: "Show CanvasFlow diagnostics",
-      callback: () => this.showCanvasDiagnostics(),
     });
 
     this.addCommand({
@@ -122,7 +116,7 @@ export default class CanvasFlowPlugin extends Plugin {
     });
 
     this.addCommand({
-      id: "add-mermaid-flowchart",
+      id: "add-mermaid-diagram",
       name: "Add Mermaid diagram to canvas",
       callback: () => this.openMermaidImport(),
     });
@@ -190,8 +184,7 @@ export default class CanvasFlowPlugin extends Plugin {
   }
 
   private getActiveCanvasView(): CanvasView | null {
-    const activeLeaf = this.app.workspace.activeLeaf;
-    const activeView = activeLeaf?.view as any;
+    const activeView = this.app.workspace.getActiveViewOfType(ItemView) as any;
 
     if (activeView?.getViewType?.() === "canvas") return activeView;
     return null;
@@ -629,30 +622,6 @@ export default class CanvasFlowPlugin extends Plugin {
     const lines = `${result.edges.length} ${result.edges.length === 1 ? "line" : "lines"}`;
     new Notice(`Added Mermaid ${codecFor(result.kind).label} (${cards}, ${lines})`);
   }
-
-  private showCanvasDiagnostics() {
-    const view = this.getActiveCanvasView();
-    const canvas = this.getCanvasObject();
-
-    if (!view || !canvas) {
-      new Notice("Open a Canvas first, then run diagnostics.");
-      console.log("[CanvasFlow] No active Canvas view found.", { view, canvas });
-      return;
-    }
-
-    const diagnostics = {
-      viewType: view.getViewType?.(),
-      viewKeys: Object.keys(view).sort(),
-      canvasKeys: Object.keys(canvas).sort(),
-      canvasPrototypeKeys: Object.getOwnPropertyNames(Object.getPrototypeOf(canvas)).sort(),
-      viewport: canvas.viewport ?? canvas.viewPort ?? null,
-      nodesType: canvas.nodes?.constructor?.name,
-      nodeCount: canvas.nodes?.size ?? canvas.nodes?.length ?? null,
-    };
-
-    console.log("[CanvasFlow diagnostics]", diagnostics);
-    new Notice("CanvasFlow diagnostics written to console");
-  }
 }
 
 /** A box to paste or type Mermaid code into. Stays open, showing what's wrong, when the code can't be read. */
@@ -719,8 +688,6 @@ class CanvasFlowSettingTab extends PluginSettingTab {
   display(): void {
     const { containerEl } = this;
     containerEl.empty();
-
-    containerEl.createEl("h2", { text: "CanvasFlow" });
 
     new Setting(containerEl)
       .setName("Card text formatting")

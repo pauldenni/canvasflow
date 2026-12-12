@@ -202,11 +202,10 @@ Dragging a selection that includes locked cards moves only the unlocked ones. Cl
 
 ## CanvasFlow Focus
 
-- Turn CanvasFlow Focus on and off with the ribbon icon or the "Toggle CanvasFlow Focus" command. It only changes how clicking a card moves the view: shapes, line styles and the other CanvasFlow tools work whether it's on or off.
+- Turn CanvasFlow Focus on and off with the ribbon icon or the "Toggle focus" command. It only changes how clicking a card moves the view: shapes, line styles and the other CanvasFlow tools work whether it's on or off.
 - Click a card to zoom in and center it, from any zoom level. Set how much of the screen it fills under "Focused card size" in settings.
 - Pan and zoom the canvas freely, the same as with CanvasFlow Focus off. Dragging a card doesn't focus it.
 - Click another card to glide to it. Press Escape, or use the floating "Back to canvas" button, to leave focus and zoom out to show every card. CanvasFlow Focus stays on. Clicking the blank canvas does nothing. Delete or Backspace deletes the selected card as usual, and you stay where you are.
-- Run "Show CanvasFlow diagnostics" to inspect your local Obsidian Canvas internals.
 
 ## Install for local testing
 
@@ -232,10 +231,9 @@ If you keep the code somewhere else, the build can copy the plugin into your vau
 
 ## Commands
 
-- Toggle CanvasFlow Focus
+- Toggle focus (CanvasFlow Focus)
 - Focus selected Canvas card
 - Back to canvas (exit focus)
-- Show CanvasFlow diagnostics
 - Copy canvas as Mermaid
 - Copy canvas as Mermaid code block (for notes)
 - Add Mermaid diagram to canvas
