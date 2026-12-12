@@ -1,4 +1,5 @@
 import { App, ItemView, Modal, Notice, Plugin, PluginSettingTab, Setting } from "obsidian";
+import type { SettingDefinitionItem } from "obsidian";
 import { CardTools } from "./src/cardTools";
 import { canvasToMermaid, codecFor, diagramKindOf } from "./src/mermaidDiagrams";
 import { mermaidToCanvas } from "./src/mermaidImport";
@@ -692,6 +693,70 @@ class MermaidImportModal extends Modal {
   }
 }
 
+type SettingKey = keyof CanvasFlowSettings;
+
+/** One setting, as both the settings tab and Obsidian's settings search show it. */
+interface SettingSpec {
+  key: SettingKey;
+  name: string;
+  desc: string;
+  /** A slider instead of a toggle. */
+  slider?: { min: number; max: number; step: number; unit: string };
+}
+
+const SETTING_SPECS: SettingSpec[] = [
+  {
+    key: "showCardFormatting",
+    name: "Card text formatting",
+    desc: "Adds align, bold, italic and shape buttons to the action bar when you select a text card. Works whether or not CanvasFlow Focus is on. The lock button and the Add shape button at the bottom of the canvas are always shown.",
+  },
+  {
+    key: "keepLabelsReadable",
+    name: "Keep line labels readable when zoomed out",
+    desc: "On: line labels stay a readable size however far you zoom out (Obsidian's default), which can make them look large next to the cards. Off: labels shrink and grow with the canvas, like the text on cards, and hide once you zoom out far enough that cards show placeholders.",
+  },
+  {
+    key: "enabledByDefault",
+    name: "Turn on CanvasFlow Focus at startup",
+    desc: "Turn on CanvasFlow Focus automatically when Obsidian starts.",
+  },
+  {
+    key: "focusCardOnClick",
+    name: "Focus card on click",
+    desc: "Clicking a Canvas card automatically brings it into focus while CanvasFlow Focus is on.",
+  },
+  {
+    key: "focusSize",
+    name: "Focused card size",
+    desc: "How much of the screen a card fills when you click it with CanvasFlow Focus on. Small cards stop growing at 200% zoom.",
+    slider: { min: 20, max: 90, step: 5, unit: "%" },
+  },
+  {
+    key: "showStatusPill",
+    name: "Show status pill",
+    desc: "Show a small CanvasFlow Focus indicator while it's on.",
+  },
+  {
+    key: "showBackButton",
+    name: "Show back button",
+    desc: "Shows a floating button while focused so users can return to the previous Canvas view.",
+  },
+  {
+    key: "exitFocusOnEscape",
+    name: "Escape exits focus",
+    desc: "Press Escape to leave focus and zoom out to show every card.",
+  },
+];
+
+function isSettingKey(key: string): key is SettingKey {
+  return Object.prototype.hasOwnProperty.call(DEFAULT_SETTINGS, key);
+}
+
+/**
+ * Obsidian 1.13 and later build the tab from getSettingDefinitions(), which
+ * also puts these settings in the settings search. Older versions call
+ * display() instead. Both read SETTING_SPECS and save through setControlValue().
+ */
 class CanvasFlowSettingTab extends PluginSettingTab {
   plugin: CanvasFlowPlugin;
 
@@ -700,93 +765,47 @@ class CanvasFlowSettingTab extends PluginSettingTab {
     this.plugin = plugin;
   }
 
+  getSettingDefinitions(): SettingDefinitionItem[] {
+    return SETTING_SPECS.map(spec => ({
+      name: spec.name,
+      desc: spec.desc,
+      control: spec.slider
+        ? { type: "slider", key: spec.key, min: spec.slider.min, max: spec.slider.max, step: spec.slider.step, displayFormat: (value: number) => `${value}${spec.slider?.unit ?? ""}` }
+        : { type: "toggle", key: spec.key },
+    }));
+  }
+
+  getControlValue(key: string): unknown {
+    return isSettingKey(key) ? this.plugin.settings[key] : undefined;
+  }
+
+  async setControlValue(key: string, value: unknown): Promise<void> {
+    if (!isSettingKey(key) || typeof value !== typeof DEFAULT_SETTINGS[key]) return;
+    (this.plugin.settings as unknown as Record<SettingKey, unknown>)[key] = value;
+    await this.plugin.saveSettings();
+    if (key === "showCardFormatting") this.plugin.cardTools.refreshAll();
+    else if (key === "keepLabelsReadable") this.plugin.applyLabelScaling();
+    else if (key === "showStatusPill" || key === "showBackButton") this.plugin.refreshOverlays();
+  }
+
+  /** For Obsidian before 1.13. */
   display(): void {
     const { containerEl } = this;
     containerEl.empty();
 
-    new Setting(containerEl)
-      .setName("Card text formatting")
-      .setDesc("Adds align, bold, italic and shape buttons to the action bar when you select a text card. Works whether or not CanvasFlow Focus is on. The lock button and the Add shape button at the bottom of the canvas are always shown.")
-      .addToggle(toggle => toggle
-        .setValue(this.plugin.settings.showCardFormatting)
-        .onChange(async value => {
-          this.plugin.settings.showCardFormatting = value;
-          await this.plugin.saveSettings();
-          this.plugin.cardTools.refreshAll();
-        }));
-
-    new Setting(containerEl)
-      .setName("Keep line labels readable when zoomed out")
-      .setDesc("On: line labels stay a readable size however far you zoom out (Obsidian's default), which can make them look large next to the cards. Off: labels shrink and grow with the canvas, like the text on cards, and hide once you zoom out far enough that cards show placeholders.")
-      .addToggle(toggle => toggle
-        .setValue(this.plugin.settings.keepLabelsReadable)
-        .onChange(async value => {
-          this.plugin.settings.keepLabelsReadable = value;
-          await this.plugin.saveSettings();
-          this.plugin.applyLabelScaling();
-        }));
-
-    new Setting(containerEl)
-      .setName("Turn on CanvasFlow Focus at startup")
-      .setDesc("Turn on CanvasFlow Focus automatically when Obsidian starts.")
-      .addToggle(toggle => toggle
-        .setValue(this.plugin.settings.enabledByDefault)
-        .onChange(async value => {
-          this.plugin.settings.enabledByDefault = value;
-          await this.plugin.saveSettings();
-        }));
-
-    new Setting(containerEl)
-      .setName("Focus card on click")
-      .setDesc("Clicking a Canvas card automatically brings it into focus while CanvasFlow Focus is on.")
-      .addToggle(toggle => toggle
-        .setValue(this.plugin.settings.focusCardOnClick)
-        .onChange(async value => {
-          this.plugin.settings.focusCardOnClick = value;
-          await this.plugin.saveSettings();
-        }));
-
-    new Setting(containerEl)
-      .setName("Focused card size")
-      .setDesc("How much of the screen a card fills when you click it with CanvasFlow Focus on. Small cards stop growing at 200% zoom.")
-      .addSlider(slider => slider
-        .setLimits(20, 90, 5)
-        .setValue(this.plugin.settings.focusSize)
-        .onChange(async value => {
-          this.plugin.settings.focusSize = value;
-          await this.plugin.saveSettings();
-        }));
-
-    new Setting(containerEl)
-      .setName("Show status pill")
-      .setDesc("Show a small CanvasFlow Focus indicator while it's on.")
-      .addToggle(toggle => toggle
-        .setValue(this.plugin.settings.showStatusPill)
-        .onChange(async value => {
-          this.plugin.settings.showStatusPill = value;
-          await this.plugin.saveSettings();
-          this.plugin.refreshOverlays();
-        }));
-
-    new Setting(containerEl)
-      .setName("Show back button")
-      .setDesc("Shows a floating button while focused so users can return to the previous Canvas view.")
-      .addToggle(toggle => toggle
-        .setValue(this.plugin.settings.showBackButton)
-        .onChange(async value => {
-          this.plugin.settings.showBackButton = value;
-          await this.plugin.saveSettings();
-          this.plugin.refreshOverlays();
-        }));
-
-    new Setting(containerEl)
-      .setName("Escape exits focus")
-      .setDesc("Press Escape to leave focus and zoom out to show every card.")
-      .addToggle(toggle => toggle
-        .setValue(this.plugin.settings.exitFocusOnEscape)
-        .onChange(async value => {
-          this.plugin.settings.exitFocusOnEscape = value;
-          await this.plugin.saveSettings();
-        }));
+    for (const spec of SETTING_SPECS) {
+      const setting = new Setting(containerEl).setName(spec.name).setDesc(spec.desc);
+      const { slider } = spec;
+      if (slider) {
+        setting.addSlider(control => control
+          .setLimits(slider.min, slider.max, slider.step)
+          .setValue(Number(this.plugin.settings[spec.key]))
+          .onChange(value => this.setControlValue(spec.key, value)));
+      } else {
+        setting.addToggle(control => control
+          .setValue(Boolean(this.plugin.settings[spec.key]))
+          .onChange(value => this.setControlValue(spec.key, value)));
+      }
+    }
   }
 }
