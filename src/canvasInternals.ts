@@ -149,6 +149,13 @@ export interface CanvasView extends View {
   save?(): void;
 }
 
+/** A method being wrapped, as `patchProto` hands it over. */
+export type OrigMethod = (this: unknown, ...args: unknown[]) => unknown;
+/** Any function: what a wrapper may return, whatever its `this` and arguments. */
+export type WrappedMethod = (this: never, ...args: never[]) => unknown;
+/** Swaps a prototype's method for `wrap(orig)` (and puts it back on unload). */
+export type PatchProto = (proto: unknown, method: string, wrap: (orig: OrigMethod) => WrappedMethod) => void;
+
 /** True if the view is a canvas tab. */
 export function isCanvasView(view: View | null | undefined): view is CanvasView {
   return view?.getViewType() === "canvas";

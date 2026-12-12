@@ -5,7 +5,7 @@ import {
 import { POINTED_SIDES, SHAPE_KEY } from "./shapeGeometry";
 import { LABEL_POS_KEY, LineLabels } from "./lineLabels";
 import type { CanvasDoc, LineData } from "./canvasData";
-import type { Canvas, CanvasEdge, CanvasNode } from "./canvasInternals";
+import type { Canvas, CanvasEdge, CanvasNode, PatchProto } from "./canvasInternals";
 
 /**
  * Extra options for the lines (edges) between cards:
@@ -128,12 +128,6 @@ interface BendHandleEl extends SVGPathElement {
   canvasflowBend?: { bend: Bend; value: number };
 }
 
-/** Swaps a prototype's method for `wrap(orig)` (and puts it back on unload). */
-type PatchProto = (
-  proto: object,
-  method: string,
-  wrap: (orig: (this: unknown, ...args: unknown[]) => unknown) => (this: never, ...args: never[]) => unknown,
-) => void;
 
 export class LineTools {
   private labels: LineLabels;

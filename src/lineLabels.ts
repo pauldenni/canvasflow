@@ -1,4 +1,4 @@
-import type { Canvas, CanvasEdge } from "./canvasInternals";
+import type { Canvas, CanvasEdge, PatchProto } from "./canvasInternals";
 import { Point } from "./elbowRoute";
 
 /**
@@ -50,8 +50,6 @@ const SNAP = 8;
 /** Space between the line and a label beside it, in canvas units. */
 const SIDE_GAP = 2;
 
-/** Wraps a method on a shared prototype once. `wrap` gets the original method and returns its replacement. */
-type PatchProto = (proto: unknown, method: string, wrap: (orig: (...args: unknown[]) => unknown) => (...args: never[]) => unknown) => void;
 
 /** The canvas, as the labels use it. */
 interface LabelCanvas extends Canvas {

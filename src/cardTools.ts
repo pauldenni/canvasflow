@@ -3,7 +3,7 @@ import { SHAPES, SHAPES_BY_ID, SHAPE_KEY, SHAPE_STROKE, ShapeDef, buildShapeIcon
 import { LineStyle, LineTools, showStrokeMenu } from "./lineTools";
 import { clearCanvasFlowMarks } from "./cleanup";
 import type { CardData } from "./canvasData";
-import type { BBox, Canvas, CanvasEdge, CanvasEditMode, CanvasItem, CanvasNode, CanvasView, Point } from "./canvasInternals";
+import type { BBox, Canvas, CanvasEdge, CanvasEditMode, CanvasItem, CanvasNode, CanvasView, OrigMethod, Point, WrappedMethod } from "./canvasInternals";
 
 /**
  * Extra tools in the Obsidian Canvas card action bar:
@@ -51,10 +51,6 @@ const NODE_SHAPE = "__canvasflowShape";
 const NODE_SHAPE_KEY = "__canvasflowShapeKey";
 const NOTICE_THROTTLE_MS = 1500;
 
-/** A method being wrapped, as `patchProto` hands it over. */
-type OrigMethod = (this: unknown, ...args: unknown[]) => unknown;
-/** Any function: what a wrapper may return, whatever its `this` and arguments. */
-type WrappedMethod = (this: never, ...args: never[]) => unknown;
 
 /** The floating action bar shown above the selection. */
 interface CanvasMenu {
@@ -218,7 +214,7 @@ export class CardTools {
         notice("Locked cards can't be deleted. Unlock them first.");
         return;
       }
-      return orig.call(this, node, ...rest) as unknown;
+      return orig.call(this, node, ...rest);
     });
 
     // Grabbing a locked card doesn't start a drag (it still gets selected).
@@ -228,7 +224,7 @@ export class CardTools {
         if (!this.selection?.has?.(node)) this.selectOnly?.(node);
         return;
       }
-      return orig.call(this, evt, el, node, ...rest) as unknown;
+      return orig.call(this, evt, el, node, ...rest);
     });
 
     // The floating action bar shown above the selection.
@@ -269,7 +265,7 @@ export class CardTools {
     // Every move and resize (dragging, arrow keys, resize handles, auto-fit) goes through here.
     this.patchProto(proto, "moveAndResize", orig => function (this: CanvasNode, ...args: unknown[]) {
       if (lockedByUser(this)) return;
-      return orig.apply(this, args) as unknown;
+      return orig.apply(this, args);
     });
 
     // Shapes are drawn for the card's size, so redraw when it changes.
@@ -382,7 +378,8 @@ export class CardTools {
   /** Write extra keys onto a node's data; `undefined` removes a key. */
   private updateData(node: CanvasNode, changes: Record<string, unknown>) {
     const next: CardData = { ...node.getData!() };
-    for (const [key, value] of Object.entries(changes)) {
+    for (const key of Object.keys(changes)) {
+      const value = changes[key];
       if (value === undefined) delete next[key];
       else next[key] = value;
     }
@@ -433,7 +430,8 @@ export class CardTools {
   }
 
   private setAttributes(el: Element, attrs: Record<string, string | null>) {
-    for (const [attr, value] of Object.entries(attrs)) {
+    for (const attr of Object.keys(attrs)) {
+      const value = attrs[attr];
       if (value === null) el.removeAttribute(attr);
       else if (el.getAttribute(attr) !== value) el.setAttribute(attr, value);
     }

@@ -52,13 +52,13 @@ const REFRESH_DELAY_MS = 150;
 type Status = "ok" | "error" | "warning" | "muted";
 
 export class MermaidPanel extends ItemView {
-  private input: HTMLTextAreaElement;
-  private fileNameEl: HTMLElement;
-  private statusEl: HTMLElement;
-  private statusTextEl: HTMLElement;
-  private statusButtonEl: HTMLButtonElement;
-  private emptyEl: HTMLElement;
-  private bodyEl: HTMLElement;
+  private input!: HTMLTextAreaElement;
+  private fileNameEl!: HTMLElement;
+  private statusEl!: HTMLElement;
+  private statusTextEl!: HTMLElement;
+  private statusButtonEl!: HTMLButtonElement;
+  private emptyEl!: HTMLElement;
+  private bodyEl!: HTMLElement;
 
   /** The canvas tab the panel is showing. */
   private target: WorkspaceLeaf | null = null;

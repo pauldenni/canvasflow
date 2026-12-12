@@ -44,8 +44,8 @@ const MAX_PULL_BACK = 0.35;
 const DRAG_THRESHOLD_PX = 5;
 
 export default class CanvasFlowPlugin extends Plugin {
-  settings: CanvasFlowSettings;
-  cardTools: CardTools;
+  settings!: CanvasFlowSettings;
+  cardTools!: CardTools;
 
   private flowEnabled = false;
   private focusedNodeEl: HTMLElement | null = null;

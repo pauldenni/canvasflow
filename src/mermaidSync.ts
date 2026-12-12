@@ -312,7 +312,9 @@ export function syncCanvasFromMermaid(data: CanvasDoc, source: string, options: 
       touched = true;
     }
     if (want.extraKey !== undefined && want.extraKey !== view.extraKey) {
-      for (const [key, value] of Object.entries(want.extra ?? {})) {
+      const extra = want.extra ?? {};
+      for (const key of Object.keys(extra)) {
+        const value = extra[key];
         if (key === "canvasflowLabels" && Array.isArray(value) && Array.isArray(old.canvasflowLabels)) {
           // Keep where each end label was moved to.
           const oldLabels: StoredLabel[] = old.canvasflowLabels;

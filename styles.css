@@ -112,18 +112,28 @@ body {
 
 /* ---------- Shapes ---------- */
 
-/* The card box becomes invisible; the shape outline is drawn behind the text. */
+/*
+ * The card box becomes invisible; the shape outline is drawn behind the text.
+ * The repeated attribute raises the selector above Obsidian's own card rules
+ * (selected, focused, colored), so it wins on its own.
+ */
+.canvas-wrapper .canvas-node[data-canvasflow-shape][data-canvasflow-shape] > .canvas-node-container {
+  background-color: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.canvas-wrapper .canvas-node[data-canvasflow-shape][data-canvasflow-shape] .canvas-node-content {
+  background-color: transparent;
+}
+
 .canvas-node[data-canvasflow-shape] > .canvas-node-container {
-  background-color: transparent !important;
-  border: none !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
   overflow: visible;
   contain: layout style size;
 }
 
 .canvas-node[data-canvasflow-shape] .canvas-node-content {
-  background-color: transparent !important;
   box-sizing: border-box;
   padding:
     var(--canvasflow-inset-top, 0)
@@ -141,8 +151,9 @@ svg.canvasflow-shape {
   pointer-events: none;
 }
 
+/* The outline color comes from --canvasflow-stroke, set below for colored, selected and locked shapes. */
 svg.canvasflow-shape path {
-  stroke: var(--canvas-color);
+  stroke: var(--canvasflow-stroke, var(--canvas-color));
   stroke-width: var(--canvasflow-outline-width, 1px); /* 1px, like a card border, unless chosen */
   stroke-linejoin: round;
   stroke-linecap: round;
@@ -151,7 +162,7 @@ svg.canvasflow-shape path {
 /* Fill like a text card: the card box, then the theme's embed background over it. */
 svg.canvasflow-shape path.canvasflow-shape-base {
   fill: var(--background-primary);
-  stroke: none !important;
+  stroke: none;
 }
 
 svg.canvasflow-shape .canvasflow-shape-outline {
@@ -175,8 +186,8 @@ svg.canvasflow-shape .canvasflow-shape-lines {
 }
 
 /* Colored cards: same tint as the canvas's own colored cards. */
-.canvas-node.is-themed svg.canvasflow-shape path {
-  stroke: color-mix(in oklch, var(--canvas-color) 70%, transparent);
+.canvas-node.is-themed svg.canvasflow-shape {
+  --canvasflow-stroke: color-mix(in oklch, var(--canvas-color) 70%, transparent);
 }
 
 .canvas-node.is-themed svg.canvasflow-shape .canvasflow-shape-outline:not(.is-open) {
@@ -184,12 +195,12 @@ svg.canvasflow-shape .canvasflow-shape-lines {
 }
 
 /* Selected: the outline takes the accent color, with a light box showing the resize area. */
-.canvas-node[data-canvasflow-shape]:is(.is-selected, .is-focused) svg.canvasflow-shape path {
-  stroke: var(--color-accent);
+.canvas-node[data-canvasflow-shape]:is(.is-selected, .is-focused) svg.canvasflow-shape {
+  --canvasflow-stroke: var(--color-accent);
 }
 
-.canvas-node.is-themed[data-canvasflow-shape]:is(.is-selected, .is-focused) svg.canvasflow-shape path {
-  stroke: var(--canvas-color);
+.canvas-node.is-themed[data-canvasflow-shape]:is(.is-selected, .is-focused) svg.canvasflow-shape {
+  --canvasflow-stroke: var(--canvas-color);
 }
 
 .canvas-node[data-canvasflow-shape]:is(.is-selected, .is-focused) > .canvas-node-container {
@@ -198,8 +209,8 @@ svg.canvasflow-shape .canvasflow-shape-lines {
 }
 
 /* Locked shapes, selected: red outline and resize box instead of the accent color. */
-.canvas-node[data-canvasflow-shape][data-canvasflow-locked]:is(.is-selected, .is-focused) svg.canvasflow-shape path {
-  stroke: var(--canvasflow-locked-color);
+.canvas-node[data-canvasflow-shape][data-canvasflow-locked]:is(.is-selected, .is-focused) svg.canvasflow-shape {
+  --canvasflow-stroke: var(--canvasflow-locked-color);
 }
 
 .canvas-node[data-canvasflow-shape][data-canvasflow-locked]:is(.is-selected, .is-focused) > .canvas-node-container {
@@ -229,14 +240,18 @@ svg.canvasflow-shape .canvasflow-shape-lines {
   flex: 0 0 auto;
 }
 
-/* Typing in a shape: no editor box, and the text stays in the middle like the label. */
+/*
+ * Typing in a shape: no editor box, and the text stays in the middle like the
+ * label. The html and repeated body attributes raise these above the editor's
+ * own rules, so they win on their own.
+ */
 html[data-canvasflow-shape],
-body[data-canvasflow-shape],
-body[data-canvasflow-shape] .markdown-embed-content,
-body[data-canvasflow-shape] .markdown-source-view,
-body[data-canvasflow-shape] .cm-editor,
-body[data-canvasflow-shape] .cm-scroller {
-  background-color: transparent !important;
+html[data-canvasflow-shape] body[data-canvasflow-shape][data-canvasflow-shape],
+html[data-canvasflow-shape] body[data-canvasflow-shape][data-canvasflow-shape] .markdown-embed-content,
+html[data-canvasflow-shape] body[data-canvasflow-shape][data-canvasflow-shape] .markdown-source-view,
+html[data-canvasflow-shape] body[data-canvasflow-shape][data-canvasflow-shape] .cm-editor,
+html[data-canvasflow-shape] body[data-canvasflow-shape][data-canvasflow-shape] .cm-scroller {
+  background-color: transparent;
 }
 
 html[data-canvasflow-shape],

@@ -14,9 +14,11 @@
       "DOM",
       "ES5",
       "ES6",
-      "ES7"
+      "ES7",
+      "ES2017"
     ],
-    "importHelpers": false
+    "importHelpers": false,
+    "strict": true
   },
   "include": [
     "**/*.ts"
