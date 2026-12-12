@@ -6,5 +6,6 @@
   "description": "Edit Mermaid flowcharts by drawing them on Canvas, and turn any canvas flowchart into Mermaid code. Adds shapes, line styles, labels and a focus mode, plus an agent skill so AI assistants can draw flowcharts for you.",
   "author": "Paul Denni",
   "authorUrl": "https://pauldenni.github.io",
+  "fundingUrl": "https://donate.stripe.com/14AdR8fw1eeP7oJ0lVb3q00",
   "isDesktopOnly": false
 }
