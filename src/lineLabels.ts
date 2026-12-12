@@ -498,7 +498,7 @@ export class LineLabels {
     textEl.classList.add("is-editing");
 
     const doc = textEl.ownerDocument;
-    let range: Range | null = point ? doc.caretRangeFromPoint(point.x, point.y) : null;
+    let range = point ? caretRangeAt(doc, point.x, point.y) : null;
     if (!range) {
       range = doc.createRange();
       range.selectNodeContents(textEl);
@@ -649,4 +649,21 @@ function clamp01(n: number): number {
 function round(n: number, places = 2): number {
   const f = Math.pow(10, places);
   return Math.round(n * f) / f;
+}
+
+/**
+ * A collapsed range at the text position under a point, or null. Uses the
+ * standard `caretPositionFromPoint`, and the older `caretRangeFromPoint` where
+ * that's missing.
+ */
+function caretRangeAt(doc: Document, x: number, y: number): Range | null {
+  if (typeof doc.caretPositionFromPoint === "function") {
+    const pos = doc.caretPositionFromPoint(x, y);
+    if (!pos) return null;
+    const range = doc.createRange();
+    range.setStart(pos.offsetNode, pos.offset);
+    range.collapse(true);
+    return range;
+  }
+  return typeof doc.caretRangeFromPoint === "function" ? doc.caretRangeFromPoint(x, y) : null;
 }
