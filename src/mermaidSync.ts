@@ -331,6 +331,10 @@ export function syncCanvasFromMermaid(data: CanvasDoc, source: string, options: 
       setOrDelete(edge, "toEnd", atCanvasTo ? undefined : "none");
       touched = true;
     }
+    if (want.endKind !== view.endKind) {
+      setOrDelete(edge, "canvasflowEnd", want.endKind && (want.startArrow || want.endArrow) ? want.endKind : undefined);
+      touched = true;
+    }
     // linkStyle can make a line thick or dashed too.
     const styled = strokeOptions(want.styles, 2) ?? {};
     const stroke = want.stroke !== "normal" ? want.stroke

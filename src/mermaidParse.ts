@@ -45,6 +45,8 @@ export interface FlowEdge {
   stroke: "normal" | "thick" | "dotted";
   startArrow: boolean;
   endArrow: boolean;
+  /** What the line's ends are, when not arrows: `--o` or `--x`. */
+  endKind?: EndKind;
   styles: Record<string, string>;
   /** More fields to save on the line. */
   extra?: Record<string, unknown>;
@@ -174,10 +176,16 @@ export function statements(source: string): { header: string; items: Array<{ tex
   return { header, items };
 }
 
+/** Line ends other than arrows. Mermaid gives both ends of a line the same kind. */
+export type EndKind = "circle" | "cross";
+
+const END_KINDS: Record<string, EndKind> = { o: "circle", x: "cross" };
+
 interface Link {
   stroke: FlowEdge["stroke"];
   startArrow: boolean;
   endArrow: boolean;
+  endKind?: EndKind;
   label: string;
   invisible: boolean;
 }
@@ -292,26 +300,26 @@ class StatementParser {
     const rest = this.rest;
     let m: RegExpExecArray | null;
     let link: Link | null = null;
-    const heads = (start: string | undefined, end: string | undefined) => ({
-      startArrow: !!start,
-      endArrow: !!end,
-    });
+    const heads = (start: string | undefined, end: string | undefined) => {
+      const kind = END_KINDS[end ?? ""] ?? END_KINDS[start ?? ""];
+      return { startArrow: !!start, endArrow: !!end, ...(kind ? { endKind: kind } : {}) };
+    };
 
     // Plain lines first, so that "--o B" is a circle end and not the start of a label.
-    if ((m = /^([<ox](?=-))?-\.+-(>|[ox](?=\s|$))?/.exec(rest))) {
+    if ((m = /^([<ox](?=-))?-\.+-(>|[ox](?=[\s|]|$))?/.exec(rest))) {
       link = { stroke: "dotted", ...heads(m[1], m[2]), label: "", invisible: false };
-    } else if ((m = /^([<ox](?==))?(={2,})(>|[ox](?=\s|$))?/.exec(rest)) && (m[3] || m[2].length >= 3)) {
+    } else if ((m = /^([<ox](?==))?(={2,})(>|[ox](?=[\s|]|$))?/.exec(rest)) && (m[3] || m[2].length >= 3)) {
       link = { stroke: "thick", ...heads(m[1], m[3]), label: "", invisible: false };
-    } else if ((m = /^([<ox](?=-))?(-{2,})(>|[ox](?=\s|$))?/.exec(rest)) && (m[3] || m[2].length >= 3)) {
+    } else if ((m = /^([<ox](?=-))?(-{2,})(>|[ox](?=[\s|]|$))?/.exec(rest)) && (m[3] || m[2].length >= 3)) {
       link = { stroke: "normal", ...heads(m[1], m[3]), label: "", invisible: false };
     } else if ((m = /^~{3,}/.exec(rest))) {
       link = { stroke: "normal", startArrow: false, endArrow: false, label: "", invisible: true };
     // With the label inside the line: -- text -->, == text ==>, -. text .->
-    } else if ((m = /^([<ox](?=-))?--(?![->])\s*(\S.*?)\s*-{2,}(>|[ox](?=\s|$))?/.exec(rest))) {
+    } else if ((m = /^([<ox](?=-))?--(?![->])\s*(\S.*?)\s*-{2,}(>|[ox](?=[\s|]|$))?/.exec(rest))) {
       link = { stroke: "normal", ...heads(m[1], m[3]), label: cleanText(m[2]), invisible: false };
-    } else if ((m = /^([<ox](?==))?==(?![=>])\s*(\S.*?)\s*={2,}(>|[ox](?=\s|$))?/.exec(rest))) {
+    } else if ((m = /^([<ox](?==))?==(?![=>])\s*(\S.*?)\s*={2,}(>|[ox](?=[\s|]|$))?/.exec(rest))) {
       link = { stroke: "thick", ...heads(m[1], m[3]), label: cleanText(m[2]), invisible: false };
-    } else if ((m = /^([<ox](?=-))?-\.(?![-.])\s*(\S.*?)\s*\.+-(>|[ox](?=\s|$))?/.exec(rest))) {
+    } else if ((m = /^([<ox](?=-))?-\.(?![-.])\s*(\S.*?)\s*\.+-(>|[ox](?=[\s|]|$))?/.exec(rest))) {
       link = { stroke: "dotted", ...heads(m[1], m[3]), label: cleanText(m[2]), invisible: false };
     }
     if (!link || !m) this.fail(`Expected a line such as --> at "${rest.slice(0, 20)}"`);
@@ -432,6 +440,7 @@ export function parseFlowchart(source: string): Flowchart {
             edges.push({
               from, to, label: link.label, stroke: link.stroke,
               startArrow: link.startArrow, endArrow: link.endArrow, styles: {},
+              ...(link.endKind ? { endKind: link.endKind } : {}),
             });
           }
         }

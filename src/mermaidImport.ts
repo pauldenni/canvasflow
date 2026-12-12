@@ -55,6 +55,7 @@ export function lineFor(edge: FlowEdge, fromId: string, toId: string, sides: [Si
   // A canvas line has an arrow at the end and none at the start unless told otherwise.
   if (edge.startArrow) line.fromEnd = "arrow";
   if (!edge.endArrow) line.toEnd = "none";
+  if (edge.endKind && (edge.startArrow || edge.endArrow)) line.canvasflowEnd = edge.endKind;
   if (edge.label) line.label = edge.label;
   const color = canvasColor(edge.styles);
   if (color) line.color = color;

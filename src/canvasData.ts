@@ -92,6 +92,8 @@ export interface LineData {
   canvasflowLabelPos?: StoredLabelPos;
   canvasflowBend?: unknown;
   canvasflowClassEnds?: ClassEnds;
+  /** Circle or cross ends in place of arrows, on whichever ends have one. */
+  canvasflowEnd?: "circle" | "cross";
   [key: string]: unknown;
 }
 

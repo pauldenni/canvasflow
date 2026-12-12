@@ -648,7 +648,8 @@ export class CardTools {
     alignButton.addEventListener("click", evt => {
       evt.preventDefault();
       evt.stopPropagation();
-      const picker = new Menu();
+      // Obsidian's own menu, like the canvas's: native menus leave out the icons.
+      const picker = new Menu().setUseNativeMenu(false);
       const options: Array<[TextAlign, string]> = [["left", "Align left"], ["center", "Align center"], ["right", "Align right"]];
       for (const [value, label] of options) {
         picker.addItem(item => item

@@ -78,7 +78,7 @@ export class MermaidPanel extends ItemView {
 
   getViewType(): string { return MERMAID_VIEW_TYPE; }
   getDisplayText(): string { return "Mermaid code"; }
-  getIcon(): string { return "workflow"; }
+  getIcon(): string { return "code"; }
 
   async onOpen() {
     const root = this.contentEl;

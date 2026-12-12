@@ -21,6 +21,7 @@ A shape is a text card underneath, so colors, connections and everything else wo
 ## Lines and labels
 
 - **Line style:** select lines and use **Line style** in the action bar for solid, dashed or dotted lines, and for thickness.
+- **Line ends:** **Line end** in the action bar turns a line's arrowheads into circles or crosses, like Mermaid's `--o` and `--x`. Obsidian's own direction button still sets which ends have one.
 - **Line shape:** the button in the bottom bar switches every line on the canvas between curved, straight and elbow lines. On an elbow line, drag the middle stretch to move the bend. Elbow lines that meet the same side of a card spread out so they don't overlap.
 - **Labels:** double-click a line to add a label there. A line can have as many as you like. Drag a label along its line, or just off it to sit beside it. To edit a label, select the line and click the label. To remove one, delete its text.
 
@@ -56,7 +57,7 @@ The block gets one extra line starting `%% CanvasFlow link`, which Mermaid ignor
 - **Add Mermaid diagram to canvas:** paste Mermaid code (it starts with your clipboard, if that holds a diagram) and click **Add to canvas**. The diagram is laid out for you and selected, so you can drag it straight away.
 - **Copy as Mermaid:** select cards and click a copy button in the action bar, or run **Copy canvas as Mermaid** or **Copy canvas as Mermaid code block (for notes)**. With nothing selected, the whole canvas is copied.
 
-From a flowchart, shapes, subgraphs (as groups), arrowheads, dotted and thick lines, labels and colors all carry over. Mermaid lays out charts itself, so positions and line bends aren't part of the code. Sequence diagrams, Gantt charts and pie charts aren't supported.
+From a flowchart, shapes, subgraphs (as groups), arrowheads (including circle and cross ends), dotted and thick lines, labels and colors all carry over. Mermaid lays out charts itself, so positions and line bends aren't part of the code. Sequence diagrams, Gantt charts and pie charts aren't supported.
 
 ## Diagram types
 

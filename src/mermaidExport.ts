@@ -11,6 +11,7 @@
 
 import { CanvasDoc, CardData, LineData, StoredLabel, cardsOf, linesOf } from "./canvasData";
 import { cleanText } from "./mermaidParse";
+import type { EndKind } from "./mermaidParse";
 
 /** The name a card or group goes by in Mermaid code (the `A` in `A[Text]`), saved on it in the .canvas file. */
 export const MERMAID_ID_KEY = "canvasflowMermaidId";
@@ -228,6 +229,8 @@ export interface ExportedEdge {
   flipped: boolean;
   startArrow: boolean;
   endArrow: boolean;
+  /** Circle or cross ends instead of arrows. */
+  endKind?: EndKind;
   stroke: "normal" | "thick" | "dotted";
   label: string;
   /** For diagram types that say more about a line (end labels...): see FlowEdge.extraKey. */
@@ -241,26 +244,35 @@ export function exportedEdge(edge: LineData): ExportedEdge {
   const end = hasArrow(edge.toEnd, true);
   const line = edge.canvasflowLine ?? {};
   const label = edgeLabel(edge);
+  const kind = endKindOf(edge);
   return {
     from: flipped ? edge.toNode : edge.fromNode,
     to: flipped ? edge.fromNode : edge.toNode,
     flipped,
     startArrow: start && end,
     endArrow: start || end,
+    ...(kind && (start || end) ? { endKind: kind } : {}),
     stroke: line.style === "dashed" || line.style === "dotted" ? "dotted"
       : (line.width ?? 2) >= 4 ? "thick" : "normal",
     label: label ? cleanText(label) : "",
   };
 }
 
+/** A line's circle or cross ends, if it has them. */
+export function endKindOf(edge: LineData): EndKind | undefined {
+  return edge.canvasflowEnd === "circle" || edge.canvasflowEnd === "cross" ? edge.canvasflowEnd : undefined;
+}
+
 function arrowFor(edge: LineData): string {
   const view = exportedEdge(edge);
-  const kind = view.stroke;
-  const both = view.startArrow && view.endArrow;
-  const none = !view.startArrow && !view.endArrow;
-  if (kind === "dotted") return both ? "<-.->" : none ? "-.-" : "-.->";
-  if (kind === "thick") return both ? "<==>" : none ? "===" : "==>";
-  return both ? "<-->" : none ? "---" : "-->";
+  const head = view.endKind === "circle" ? "o" : view.endKind === "cross" ? "x" : ">";
+  const tail = view.endKind === "circle" ? "o" : view.endKind === "cross" ? "x" : "<";
+  const start = view.startArrow ? tail : "";
+  const end = view.endArrow ? head : "";
+  // A line with no ends: -.-, === and ---. (exportedEdge never gives a start without an end.)
+  if (view.stroke === "dotted") return `${start}-.-${end}`;
+  if (view.stroke === "thick") return end ? `${start}==${end}` : "===";
+  return end ? `${start}--${end}` : "---";
 }
 
 export function edgeLabel(edge: LineData): string {

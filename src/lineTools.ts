@@ -4,6 +4,8 @@ import {
 } from "./elbowRoute";
 import { POINTED_SIDES, SHAPE_KEY } from "./shapeGeometry";
 import { LABEL_POS_KEY, LineLabels } from "./lineLabels";
+import { endKindOf } from "./mermaidExport";
+import type { EndKind } from "./mermaidParse";
 import type { CanvasDoc, LineData } from "./canvasData";
 import type { Canvas, CanvasEdge, CanvasNode, PatchProto } from "./canvasInternals";
 
@@ -56,7 +58,21 @@ function registerIcons() {
   addIcon("canvasflow-line-dashed", line('stroke-dasharray="18 14" stroke-linecap="butt"'));
   addIcon("canvasflow-line-dotted", line('stroke-dasharray="0 16"', 10));
   for (const [width] of WIDTHS) addIcon(`canvasflow-width-${width}`, line("", width * 4));
+  // A short line ending in each kind of end.
+  const stem = '<line x1="12" y1="50" x2="66" y2="50" stroke="currentColor" stroke-width="8" stroke-linecap="round"/>';
+  addIcon("canvasflow-end-arrow", `${stem}<polygon points="90,50 62,34 62,66" fill="currentColor"/>`);
+  addIcon("canvasflow-end-circle", `${stem}<circle cx="76" cy="50" r="14" fill="currentColor"/>`);
+  addIcon("canvasflow-end-cross", `${stem}<path d="M64 38 L88 62 M88 38 L64 62" stroke="currentColor" stroke-width="8" stroke-linecap="round"/>`);
 }
+
+const ENDS: Array<[EndKind | undefined, string]> = [
+  [undefined, "Arrow"],
+  ["circle", "Circle"],
+  ["cross", "Cross"],
+];
+const END_KEY = "canvasflowEnd";
+/** On Obsidian's arrowhead: its own points, kept while it's drawn as a circle or cross. */
+const ARROW_POINTS_ATTR = "data-canvasflow-arrow-points";
 const PATHS: Array<[LinePath, string, string]> = [
   ["curved", "Curved lines", "spline"],
   ["straight", "Straight lines", "slash"],
@@ -294,6 +310,42 @@ export class LineTools {
         el.style.removeProperty("--canvasflow-arrow-scale");
       }
     }
+    this.applyEnds(edge);
+  }
+
+  /**
+   * Draw circle or cross ends by reshaping Obsidian's own arrowheads, so they
+   * keep its placement, color, hover and selection. Each takes the arrow's size.
+   */
+  private applyEnds(edge: LineEdge) {
+    const kind = this.getEnd(edge);
+    for (const end of [edge.fromLineEnd, edge.toLineEnd]) {
+      const el = end?.el;
+      const polygon = el?.instanceOf(SVGPolygonElement) ? el : el?.querySelector("polygon");
+      if (!polygon) continue;
+      if (!polygon.hasAttribute(ARROW_POINTS_ATTR)) {
+        if (!kind) continue;
+        polygon.setAttribute(ARROW_POINTS_ATTR, polygon.getAttribute("points") ?? "");
+      }
+      const arrow = polygon.getAttribute(ARROW_POINTS_ATTR) ?? "";
+      const points = kind ? endPoints(kind, arrow) : arrow;
+      if (points && polygon.getAttribute("points") !== points) polygon.setAttribute("points", points);
+    }
+  }
+
+  private getEnd(edge: LineEdge): EndKind | undefined {
+    try { return endKindOf(edge.getData?.() ?? { id: "", fromNode: "", toNode: "" }); } catch { return undefined; }
+  }
+
+  /** Give a line circle, cross or arrow ends. A line with no ends gets one at its end. */
+  private setEnd(edge: LineEdge, kind: EndKind | undefined) {
+    if (!edge.getData || !edge.setData) return;
+    const next: LineData = { ...edge.getData() };
+    if (kind) next[END_KEY] = kind;
+    else delete next[END_KEY];
+    if (kind && next.fromEnd !== "arrow" && next.toEnd === "none") delete next.toEnd;
+    edge.setData(next);
+    this.applyStyle(edge);
   }
 
   /**
@@ -695,6 +747,31 @@ export class LineTools {
         })));
     });
     insert(button);
+
+    const ends = edges.map(e => this.getEnd(e));
+    const shared = ends.every(k => k === ends[0]) ? ends[0] : undefined;
+    const endButton = makeButton(`canvasflow-end-${shared ?? "arrow"}`, edges.length > 1 ? "Line ends" : "Line end", ends.some(Boolean));
+    endButton.addEventListener("click", evt => {
+      evt.preventDefault();
+      evt.stopPropagation();
+      // Obsidian's own menu, like the canvas's: native menus leave out the icons.
+      const menu = new Menu().setUseNativeMenu(false);
+      for (const [value, label] of ENDS) {
+        menu.addItem(item => item
+          .setTitle(label)
+          .setIcon(`canvasflow-end-${value ?? "arrow"}`)
+          .setChecked(ends.every(k => k === value))
+          .onClick(() => {
+            for (const edge of edges) this.setEnd(edge, value);
+            pushHistory(canvas);
+            try { canvas.requestSave?.(); } catch { /* ignore */ }
+            try { canvas.menu?.render?.(); } catch { /* ignore */ }
+          }));
+      }
+      const rect = endButton.getBoundingClientRect();
+      menu.showAtPosition({ x: rect.left, y: rect.bottom + 4 });
+    });
+    insert(endButton);
   }
 
   // ---------- bottom bar ----------
@@ -710,7 +787,8 @@ export class LineTools {
       evt.preventDefault();
       evt.stopPropagation();
       const current = this.getPath(canvas);
-      const menu = new Menu();
+      // Obsidian's own menu, like the canvas's: native menus leave out the icons.
+      const menu = new Menu().setUseNativeMenu(false);
       for (const [value, label, icon] of PATHS) {
         menu.addItem(item => item
           .setTitle(label)
@@ -757,7 +835,8 @@ export function showStrokeMenu(
   onPick: (choice: { style?: LineStyle; width?: number }) => void,
 ) {
   registerIcons();
-  const menu = new Menu();
+  // Obsidian's own menu, like the canvas's: native menus leave out the icons.
+  const menu = new Menu().setUseNativeMenu(false);
   for (const [value, label, icon] of STYLES) {
     menu.addItem(item => item
       .setTitle(label)
@@ -859,6 +938,38 @@ function unit(x: number, y: number): Point {
 }
 
 /** Arrowheads point "up" at 0deg; rotate one to point along (dx, dy), its tip at `tip`. */
+/**
+ * Points for a circle or cross the size of Obsidian's arrowhead. The arrow's
+ * tip is at 0,0 and it reaches back along +y, so the shape does the same.
+ */
+function endPoints(kind: EndKind, arrow: string): string {
+  const nums = arrow.split(/[\s,]+/).map(Number).filter(Number.isFinite);
+  let half = 0, length = 0;
+  for (let i = 0; i + 1 < nums.length; i += 2) {
+    half = Math.max(half, Math.abs(nums[i]));
+    length = Math.max(length, nums[i + 1]);
+  }
+  if (!half || !length) { half = 6.5; length = 10.4; }
+  const r = Math.min(half, length / 2) * 0.9;
+  const pts: Array<[number, number]> = [];
+  if (kind === "circle") {
+    for (let i = 0; i < 20; i++) {
+      const a = (i / 20) * Math.PI * 2;
+      pts.push([Math.cos(a) * r, r + Math.sin(a) * r]);
+    }
+  } else {
+    // A plus sign turned 45 degrees. Its arms run corner to corner, so it's
+    // drawn larger than the circle to look the same size; it still starts at the tip.
+    const arm = r * 1.15;
+    const w = arm * 0.2;
+    const plus: Array<[number, number]> = [[w, arm], [w, w], [arm, w], [arm, -w], [w, -w], [w, -arm], [-w, -arm], [-w, -w], [-arm, -w], [-arm, w], [-w, w], [-w, arm]];
+    const c = Math.SQRT1_2;
+    const middle = (arm + w) * c;
+    for (const [x, y] of plus) pts.push([(x - y) * c, middle + (x + y) * c]);
+  }
+  return pts.map(([x, y]) => `${round(x)},${round(y)}`).join(" ");
+}
+
 function arrowTransform(tip: Point, dx: number, dy: number): string {
   const angle = (Math.atan2(dx, -dy) * 180) / Math.PI;
   return `translate(${round(tip.x)}px, ${round(tip.y)}px) rotate(${round(angle)}deg)`;
