@@ -13,10 +13,34 @@
  */
 
 import { ItemView, Notice, TFile, WorkspaceLeaf, debounce, setIcon, setTooltip } from "obsidian";
+import type { CanvasDoc } from "./canvasData";
+import { Canvas, CanvasView, isCanvasView } from "./canvasInternals";
 import { canvasToMermaid } from "./mermaidDiagrams";
-import { syncCanvasFromMermaid } from "./mermaidSync";
+import { MermaidSyncResult, syncCanvasFromMermaid } from "./mermaidSync";
 
-type AnyObj = any;
+/** A canvas tab's methods the panel wraps to hear about changes. */
+interface HookedView extends CanvasView {
+  requestSave?: (...args: unknown[]) => unknown;
+  setViewData?: (...args: unknown[]) => unknown;
+}
+
+/** The canvas's data. Throws, like calling a missing method would, when the canvas can't give it. */
+function dataOf(canvas: Canvas): CanvasDoc {
+  if (typeof canvas.getData !== "function") throw new TypeError("canvas.getData is not a function");
+  return canvas.getData();
+}
+
+/** The file a tab shows, if it's a canvas tab. */
+function canvasFileOf(leaf: WorkspaceLeaf | null): TFile | null {
+  const view = leaf?.view;
+  const file = isCanvasView(view) ? view.file : null;
+  return file instanceof TFile ? file : null;
+}
+
+/** The `line` and `message` of a thrown value, when it has them. */
+function errorInfo(err: unknown): { line?: unknown; message?: unknown } {
+  return typeof err === "object" && err !== null ? err : {};
+}
 
 export const MERMAID_VIEW_TYPE = "canvasflow-mermaid";
 
@@ -122,19 +146,19 @@ export class MermaidPanel extends ItemView {
     this.target = null;
   }
 
-  private targetCanvas(): AnyObj | null {
-    const view = this.target?.view as AnyObj;
-    return view?.getViewType?.() === "canvas" ? view.canvas ?? null : null;
+  private targetCanvas(): Canvas | null {
+    const view = this.target?.view;
+    return isCanvasView(view) ? view.canvas ?? null : null;
   }
 
   private targetFile(): TFile | null {
-    return (this.target?.view as AnyObj)?.file ?? null;
+    return canvasFileOf(this.target);
   }
 
   private namesFor(): Map<string, string> {
     const key = this.targetFile()?.path ?? "";
     let names = this.names.get(key);
-    if (!names) this.names.set(key, (names = new Map()));
+    if (!names) this.names.set(key, (names = new Map<string, string>()));
     return names;
   }
 
@@ -146,9 +170,9 @@ export class MermaidPanel extends ItemView {
     if (leaf && leaf.getRoot() !== workspace.rootSplit) {
       leaf = this.target && workspace.getLeavesOfType("canvas").includes(this.target) ? this.target : null;
     }
-    const next = (leaf?.view as AnyObj)?.getViewType?.() === "canvas" ? leaf : null;
+    const next = leaf && isCanvasView(leaf.view) ? leaf : null;
     // A tab can switch to another canvas file, so the file counts too.
-    const path = ((next?.view as AnyObj)?.file as TFile | undefined)?.path ?? null;
+    const path = canvasFileOf(next)?.path ?? null;
     if (next === this.target && path === this.targetPath && (next === null || this.unhook)) return;
 
     this.unhook?.();
@@ -160,21 +184,21 @@ export class MermaidPanel extends ItemView {
     this.lastGenerated = null;
     this.applySoon.cancel();
 
-    const view = next?.view as AnyObj;
+    const view: HookedView | null = next && isCanvasView(next.view) ? next.view : null;
     if (view) {
       // Two places to listen. Every change made on the canvas ends in a save
       // request. And the canvas is filled in by setViewData: when the file
       // first loads (which can be after the tab opens) and whenever the file
       // is changed from outside, such as from a linked note.
-      const panel = this;
+      const refresh = () => this.refreshSoon();
       const undo: Array<() => void> = [];
-      for (const method of ["requestSave", "setViewData"]) {
+      for (const method of ["requestSave", "setViewData"] as const) {
         const original = view[method];
         if (typeof original !== "function") continue;
-        const own = Object.prototype.hasOwnProperty.call(view, method);
-        const hooked = function (this: AnyObj, ...args: any[]) {
-          const out = original.apply(this, args);
-          panel.refreshSoon();
+        const own = Object.getOwnPropertyDescriptor(view, method) !== undefined;
+        const hooked = function (this: unknown, ...args: unknown[]) {
+          const out: unknown = original.apply(this, args);
+          refresh();
           return out;
         };
         view[method] = hooked;
@@ -198,7 +222,7 @@ export class MermaidPanel extends ItemView {
 
   private setText(code: string) {
     if (this.input.value !== code) {
-      const focused = document.activeElement === this.input;
+      const focused = activeDocument.activeElement === this.input;
       const at = this.input.selectionStart;
       this.input.value = code;
       if (focused) this.input.setSelectionRange(Math.min(at, code.length), Math.min(at, code.length));
@@ -220,7 +244,7 @@ export class MermaidPanel extends ItemView {
 
     let code: string;
     try {
-      code = canvasToMermaid(canvas.getData(), { names: this.namesFor() }).code;
+      code = canvasToMermaid(dataOf(canvas), { names: this.namesFor() }).code;
     } catch (err) {
       console.error("[CanvasFlow] Couldn't write the canvas as Mermaid", err);
       this.setStatus("error", "Couldn't write this canvas as Mermaid code");
@@ -230,7 +254,7 @@ export class MermaidPanel extends ItemView {
     this.lastGenerated = code;
 
     // Don't pull the text out from under you while you're typing.
-    if (!force && this.dirty && document.activeElement === this.input) {
+    if (!force && this.dirty && activeDocument.activeElement === this.input) {
       this.setStatus("warning", "The canvas changed. Click outside the code to load it.");
       return;
     }
@@ -243,17 +267,18 @@ export class MermaidPanel extends ItemView {
     const canvas = this.targetCanvas();
     if (!canvas || canvas.readonly || typeof canvas.importData !== "function") return;
 
-    let before: AnyObj, result;
+    let before: CanvasDoc, result: MermaidSyncResult;
     try {
-      before = canvas.getData();
+      before = dataOf(canvas);
       result = syncCanvasFromMermaid(before, this.input.value, {
         names: this.namesFor(),
         center: canvas.posCenter?.() ?? { x: 0, y: 0 },
       });
-    } catch (err: any) {
+    } catch (err) {
       this.hasError = true;
-      const where = typeof err?.line === "number" ? `Line ${err.line}: ` : "";
-      this.setStatus("error", where + (err?.message ?? "This code couldn't be read") + ". The canvas hasn't been changed.");
+      const { line, message } = errorInfo(err);
+      const where = typeof line === "number" ? `Line ${line}: ` : "";
+      this.setStatus("error", where + (typeof message === "string" ? message : "This code couldn't be read") + ". The canvas hasn't been changed.");
       return;
     }
     this.hasError = false;
@@ -275,8 +300,8 @@ export class MermaidPanel extends ItemView {
     try {
       canvas.importData(result.data, true);
       canvas.requestSave?.();
-      canvas.pushHistory?.(canvas.getData());
-      this.lastGenerated = canvasToMermaid(canvas.getData(), { names: this.namesFor() }).code;
+      canvas.pushHistory?.(dataOf(canvas));
+      this.lastGenerated = canvasToMermaid(dataOf(canvas), { names: this.namesFor() }).code;
     } catch (err) {
       console.error("[CanvasFlow] Couldn't apply Mermaid code to the canvas", err);
       this.setStatus("error", "Couldn't update the canvas");
@@ -293,7 +318,7 @@ export class MermaidPanel extends ItemView {
     this.setStatus("ok", `Canvas updated: ${parts.join(", ")}`);
 
     // If you've already clicked away, show the code as the canvas now has it.
-    if (document.activeElement !== this.input) this.refreshFromCanvas(true, true);
+    if (activeDocument.activeElement !== this.input) this.refreshFromCanvas(true, true);
   }
 
   private async copyCode() {

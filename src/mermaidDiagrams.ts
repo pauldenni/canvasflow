@@ -9,6 +9,7 @@
  * no marked cards is a flowchart.
  */
 
+import { CanvasDoc, CardData, LineData, cardsOf, linesOf } from "./canvasData";
 import {
   DIAGRAM_KEY, ExportedEdge, MermaidExportOptions, MermaidExportResult, exportedEdge, exportedShape, exportedText,
   flowchartToMermaid,
@@ -23,30 +24,26 @@ import {
   STATE_RESERVED, adjustStateNames, parseStateDiagram, stateCardShape, stateCardText, stateEdgeView, stateToMermaid,
 } from "./mermaidState";
 
-type AnyObj = any;
-
 export interface DiagramCodec {
   kind: DiagramKind;
   /** What it's called in messages: "flowchart", "state diagram". */
   label: string;
   parse(source: string): Flowchart;
-  write(data: AnyObj, options?: MermaidExportOptions): MermaidExportResult;
+  write(data: CanvasDoc, options?: MermaidExportOptions): MermaidExportResult;
   /** Names a card can't go by in this kind of code. */
   reserved?: RegExp;
   /** Change the Mermaid names of cards the code names its own way (a state diagram's [*] dots). */
-  adjustNames?(data: AnyObj, names: Map<string, string>): void;
+  adjustNames?(data: CanvasDoc, names: Map<string, string>): void;
   /** A card's text and shape as they come back from the code. */
-  cardText(node: AnyObj, name: string | undefined, data: AnyObj): string;
-  cardShape(node: AnyObj, data: AnyObj): string | undefined;
+  cardText(node: CardData, name: string | undefined, data: CanvasDoc): string;
+  cardShape(node: CardData, data: CanvasDoc): string | undefined;
   /** A line as the code sees it. */
-  edgeView(edge: AnyObj, nodeOf: (id: string) => AnyObj | undefined): ExportedEdge;
+  edgeView(edge: LineData, nodeOf: (id: string) => CardData | undefined): ExportedEdge;
   /** False when the code can't colour lines, so colours on the canvas are left alone. */
   edgeColors: boolean;
   /** False when the code has no groups, so groups on the canvas are left alone. */
   groups: boolean;
 }
-
-const edgesOf = (data: AnyObj): AnyObj[] => (Array.isArray(data?.edges) ? data.edges : []);
 
 const CODECS: Record<DiagramKind, DiagramCodec> = {
   flowchart: {
@@ -67,8 +64,8 @@ const CODECS: Record<DiagramKind, DiagramCodec> = {
     write: stateToMermaid,
     reserved: STATE_RESERVED,
     adjustNames: adjustStateNames,
-    cardText: (node, name, data) => stateCardText(node, name, edgesOf(data)),
-    cardShape: (node, data) => stateCardShape(node, edgesOf(data)),
+    cardText: (node, name, data) => stateCardText(node, name, linesOf(data)),
+    cardShape: (node, data) => stateCardShape(node, linesOf(data)),
     edgeView: stateEdgeView,
     edgeColors: false,
     groups: true,
@@ -147,11 +144,11 @@ export function parseMermaid(source: string): Flowchart {
 }
 
 /** The kind of diagram a canvas (or the selected part of it) is: the kind most of its marked cards came from. */
-export function canvasDiagramKind(data: AnyObj, onlyIds?: Set<string>): DiagramKind {
+export function canvasDiagramKind(data: CanvasDoc | null | undefined, onlyIds?: Set<string>): DiagramKind {
   const only = onlyIds && onlyIds.size > 0 ? onlyIds : null;
   const votes = new Map<DiagramKind, number>();
-  for (const node of Array.isArray(data?.nodes) ? data.nodes : []) {
-    if (!node?.id || (only && !only.has(node.id))) continue;
+  for (const node of cardsOf(data)) {
+    if (!node.id || (only && !only.has(node.id))) continue;
     const kind = node[DIAGRAM_KEY];
     if (typeof kind === "string" && kind in CODECS) votes.set(kind as DiagramKind, (votes.get(kind as DiagramKind) ?? 0) + 1);
   }
@@ -161,7 +158,7 @@ export function canvasDiagramKind(data: AnyObj, onlyIds?: Set<string>): DiagramK
 }
 
 /** A canvas as Mermaid code, of the kind it was made from. */
-export function canvasToMermaid(data: AnyObj, options: MermaidExportOptions = {}): MermaidExportResult & { kind: DiagramKind } {
+export function canvasToMermaid(data: CanvasDoc, options: MermaidExportOptions = {}): MermaidExportResult & { kind: DiagramKind } {
   const kind = canvasDiagramKind(data, options.onlyIds);
   return { ...codecFor(kind).write(data, options), kind };
 }

@@ -14,6 +14,7 @@
  * canvas only.
  */
 
+import { CanvasDoc, CardData, ClassEnds, LineData, cardsOf, linesOf } from "./canvasData";
 import { endLabels, nameFromTitle, readEndLabels, readTitledCard, writeTitledCard } from "./mermaidCards";
 import { adjustTitledNames } from "./mermaidER";
 import {
@@ -22,8 +23,6 @@ import {
 import {
   FlowDirection, FlowEdge, FlowNode, FlowSubgraph, Flowchart, MermaidParseError, cleanText, statements,
 } from "./mermaidParse";
-
-type AnyObj = any;
 
 export const CLASS_RESERVED = /^(classDiagram|class|namespace|note|direction|style|classDef|cssClass|click|link|callback|end)$/i;
 /** The kind of head at each end of a relationship line. */
@@ -141,7 +140,7 @@ export function parseClassDiagram(source: string): Flowchart {
       const fromHead = m[3] ? LEFT.find(h => h[0] === m![3])![1] : "";
       const toHead = m[5] ? RIGHT.find(h => h[0] === m![5])![1] : "";
       const ends: [string, string] = [cleanText(m[2] ?? ""), cleanText(m[6] ?? "")];
-      const kinds: AnyObj = {};
+      const kinds: ClassEnds = {};
       if (fromHead && fromHead !== "arrow") kinds.from = fromHead;
       if (toHead && toHead !== "arrow") kinds.to = toHead;
       edges.push({
@@ -182,12 +181,12 @@ export function parseClassDiagram(source: string): Flowchart {
 
 // --- Canvas to Mermaid ---
 
-function isNote(node: AnyObj): boolean {
+function isNote(node: CardData | undefined): node is CardData & { canvasflowNote: true } {
   return node?.[CLASS_NOTE_KEY] === true;
 }
 
 /** The class a note card is joined to, by canvas id. */
-function notesOf(edges: AnyObj[], byId: (id: string) => AnyObj | undefined): Map<string, string> {
+function notesOf(edges: LineData[], byId: (id: string) => CardData | undefined): Map<string, string> {
   const of = new Map<string, string>();
   for (const e of edges) {
     const a = byId(e.fromNode), b = byId(e.toNode);
@@ -198,8 +197,8 @@ function notesOf(edges: AnyObj[], byId: (id: string) => AnyObj | undefined): Map
 }
 
 /** Classes go by their card's title; namespaces by their group's label; notes by the class they're on. */
-export function adjustClassNames(data: AnyObj, names: Map<string, string>) {
-  const nodes: AnyObj[] = Array.isArray(data?.nodes) ? data.nodes.filter((n: AnyObj) => n?.id) : [];
+export function adjustClassNames(data: CanvasDoc | null | undefined, names: Map<string, string>) {
+  const nodes = cardsOf(data).filter(n => n.id);
   const classesOnly = { ...data, nodes: nodes.filter(n => !isNote(n)) };
   adjustTitledNames(classesOnly, names, CLASS_RESERVED);
   const taken = new Set(names.values());
@@ -212,7 +211,7 @@ export function adjustClassNames(data: AnyObj, names: Map<string, string>) {
     taken.add(name);
   }
   const byId = new Map(nodes.map(n => [n.id, n]));
-  const of = notesOf(Array.isArray(data?.edges) ? data.edges : [], id => byId.get(id));
+  const of = notesOf(linesOf(data), id => byId.get(id));
   const used = new Set<string>();
   for (const note of nodes.filter(isNote).sort((a, b) => (a.y ?? 0) - (b.y ?? 0) || (a.x ?? 0) - (b.x ?? 0))) {
     const target = of.get(note.id);
@@ -223,18 +222,18 @@ export function adjustClassNames(data: AnyObj, names: Map<string, string>) {
   }
 }
 
-function headOf(edge: AnyObj, end: "from" | "to"): Head | "" {
+function headOf(edge: LineData, end: "from" | "to"): Head | "" {
   const arrow = end === "from" ? edge.fromEnd === "arrow" : (edge.toEnd ?? "arrow") === "arrow";
   if (!arrow) return "";
   const saved = edge[CLASS_ENDS_KEY]?.[end];
   return typeof saved === "string" && HEADS.has(saved) ? (saved as Head) : "arrow";
 }
 
-function noteText(node: AnyObj): string {
+function noteText(node: CardData): string {
   return String(nodeText(node) ?? "").split(/\r?\n/).map(l => l.trim()).filter(Boolean).join("\n").replace(/"/g, "'");
 }
 
-export function classToMermaid(data: AnyObj, options: MermaidExportOptions = {}): MermaidExportResult {
+export function classToMermaid(data: CanvasDoc | null | undefined, options: MermaidExportOptions = {}): MermaidExportResult {
   const input = prepareExport(data, options, CLASS_RESERVED);
   const names = new Map(input.ids);
   adjustClassNames(data, names);
@@ -247,10 +246,10 @@ export function classToMermaid(data: AnyObj, options: MermaidExportOptions = {})
 
   const lines = ["classDiagram"];
   // A class diagram is laid out from the first class named to the second, whichever end has the arrowhead.
-  const direction = pickDirection(relations.map(e => ({ ...e, fromEnd: "none", toEnd: "none" })), input.nodesById);
+  const direction = pickDirection(relations.map(e => ({ ...e, fromEnd: "none" as const, toEnd: "none" as const })), input.nodesById);
   if (direction !== "TD") lines.push(`    direction ${direction}`);
 
-  const writeClass = (card: AnyObj, pad: string) => {
+  const writeClass = (card: CardData, pad: string) => {
     const name = names.get(card.id)!;
     const read = card.type === "text" ? readTitledCard(card.text ?? "") : { title: "", lines: [] as string[] };
     const generic = /~[^~]*~$/.exec(read.title)?.[0] ?? "";
@@ -298,7 +297,7 @@ export function classToMermaid(data: AnyObj, options: MermaidExportOptions = {})
 
 // --- How the canvas reads back, for applying edited code ---
 
-export function classCardText(node: AnyObj, name: string | undefined): string {
+export function classCardText(node: CardData, name: string | undefined): string {
   if (isNote(node)) return noteText(node);
   if (node.type === "group") return name ?? "";
   const read = node.type === "text" ? readTitledCard(node.text ?? "") : { title: "", lines: [] as string[] };
@@ -306,7 +305,7 @@ export function classCardText(node: AnyObj, name: string | undefined): string {
   return classText((name ?? "") + generic, read.lines.map(l => l.replace(/[{}]/g, "")));
 }
 
-export function classEdgeView(edge: AnyObj, nodeOf: (id: string) => AnyObj | undefined): ExportedEdge {
+export function classEdgeView(edge: LineData, nodeOf: (id: string) => CardData | undefined): ExportedEdge {
   const fromNote = isNote(nodeOf(edge.fromNode));
   if (fromNote || isNote(nodeOf(edge.toNode))) {
     return {

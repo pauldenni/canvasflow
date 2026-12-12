@@ -11,6 +11,7 @@
  * Concurrent regions (`--`) are read but not kept apart.
  */
 
+import { CanvasDoc, CardData, LineData } from "./canvasData";
 import {
   ExportInput, ExportedEdge, MermaidExportOptions, MermaidExportResult, colorOf,
   edgeLabel, exportedEdge, nodeText, pickDirection, prepareExport, quote,
@@ -19,8 +20,6 @@ import {
   FlowDirection, FlowEdge, FlowNode, FlowSubgraph, Flowchart, ID, MermaidParseError, cleanText, parseStyles,
   statements,
 } from "./mermaidParse";
-
-type AnyObj = any;
 
 /** What a special card in a state diagram is: "start", "end", "choice", "fork", "join" or "note". */
 export const STATE_KEY = "canvasflowState";
@@ -264,7 +263,7 @@ export function parseStateDiagram(source: string): Flowchart {
 
 // --- Canvas to Mermaid ---
 
-function isEmptyText(node: AnyObj): boolean {
+function isEmptyText(node: CardData): boolean {
   return node.type === "text" && !String(node.text ?? "").trim();
 }
 
@@ -273,7 +272,7 @@ function isEmptyText(node: AnyObj): boolean {
  * hand, a circle or diamond with no text (a circle is a start dot unless only
  * lines arrive at it). Null for an ordinary state.
  */
-export function stateRole(node: AnyObj, edges: AnyObj[]): Role | null {
+export function stateRole(node: CardData | undefined, edges: LineData[]): Role | null {
   if (!node || node.type === "group") return null;
   const saved = node[STATE_KEY];
   if (typeof saved === "string" && ROLES.has(saved)) return saved as Role;
@@ -308,10 +307,10 @@ function parentsOf(input: ExportInput): Map<string, string | null> {
  * them when it's read back (`__start`, `__end_Composite`). Same for the names
  * used to match the canvas to the code.
  */
-export function adjustStateNames(data: AnyObj, names: Map<string, string>) {
+export function adjustStateNames(data: CanvasDoc | null | undefined, names: Map<string, string>) {
   const input = prepareExport(data, {}, STATE_RESERVED);
   const parents = parentsOf(input);
-  const notes: AnyObj[] = [];
+  const notes: CardData[] = [];
   for (const node of input.nodes) {
     const role = stateRole(node, input.edges);
     if (role === "note") notes.push(node);
@@ -333,7 +332,7 @@ export function adjustStateNames(data: AnyObj, names: Map<string, string>) {
   }
 }
 
-export function stateToMermaid(data: AnyObj, options: MermaidExportOptions = {}): MermaidExportResult {
+export function stateToMermaid(data: CanvasDoc | null | undefined, options: MermaidExportOptions = {}): MermaidExportResult {
   const input = prepareExport(data, options, STATE_RESERVED);
   const { nodesById, ids, children } = input;
   const parents = parentsOf(input);
@@ -372,7 +371,7 @@ export function stateToMermaid(data: AnyObj, options: MermaidExportOptions = {})
     for (const p of ancestors(b)) if (mine.includes(p)) return p;
     return null;
   };
-  const byScope = new Map<string | null, AnyObj[]>();
+  const byScope = new Map<string | null, LineData[]>();
   for (const edge of transitions) {
     const view = exportedEdge(edge);
     // A start dot is written in the composite state it starts; so is an end dot.
@@ -454,7 +453,7 @@ export function stateToMermaid(data: AnyObj, options: MermaidExportOptions = {})
 // --- How the canvas reads back, for applying edited code ---
 
 /** A card's text as it comes back from the code. */
-export function stateCardText(node: AnyObj, name: string | undefined, edges: AnyObj[]): string {
+export function stateCardText(node: CardData, name: string | undefined, edges: LineData[]): string {
   const role = stateRole(node, edges);
   if (role && role !== "note") return "";
   if (node.type === "group") return plainLines(nodeText(node)).join(" ").replace(/"/g, "'") || name || "";
@@ -463,13 +462,13 @@ export function stateCardText(node: AnyObj, name: string | undefined, edges: Any
 }
 
 /** A card's shape as it comes back from the code. */
-export function stateCardShape(node: AnyObj, edges: AnyObj[]): string | undefined {
+export function stateCardShape(node: CardData, edges: LineData[]): string | undefined {
   const role = stateRole(node, edges);
   return (role && ROLE_SHAPES[role]) || node.canvasflowShape;
 }
 
 /** A line as the code sees it: transitions always have one arrow; a note's line is dotted with none. */
-export function stateEdgeView(edge: AnyObj, nodeOf: (id: string) => AnyObj | undefined): ExportedEdge {
+export function stateEdgeView(edge: LineData, nodeOf: (id: string) => CardData | undefined): ExportedEdge {
   const view = exportedEdge(edge);
   // The code always has a note's line running from the note to its state.
   const fromNote = nodeOf(edge.fromNode)?.[STATE_KEY] === "note";

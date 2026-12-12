@@ -13,6 +13,8 @@
  * or strikethrough.
  */
 
+import type { LineData, StoredLabel } from "./canvasData";
+
 /** Line labels at the ends of a line sit this far along it, beside the line, so they don't read as its name. */
 export const END_LABEL_AT = 0.15;
 export const END_LABEL_SIDE = 1;
@@ -59,8 +61,8 @@ export function endLabels(from: string, to: string): Array<{ text: string; at: n
 }
 
 /** The labels at a line's start and end, read from its extra labels (by how far along they sit). */
-export function readEndLabels(edge: any): [string, string] {
-  const labels: any[] = Array.isArray(edge?.canvasflowLabels) ? edge.canvasflowLabels : [];
+export function readEndLabels(edge: LineData): [string, string] {
+  const labels: StoredLabel[] = Array.isArray(edge.canvasflowLabels) ? edge.canvasflowLabels : [];
   let from = "", to = "";
   for (const label of labels) {
     const text = typeof label?.text === "string" ? label.text.trim() : "";

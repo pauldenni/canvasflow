@@ -1,3 +1,4 @@
+import type { Canvas, CanvasEdge } from "./canvasInternals";
 import { Point } from "./elbowRoute";
 
 /**
@@ -49,17 +50,41 @@ const SNAP = 8;
 /** Space between the line and a label beside it, in canvas units. */
 const SIDE_GAP = 2;
 
-type AnyObj = any;
-type PatchProto = (proto: AnyObj, method: string, wrap: (orig: (...a: any[]) => any) => (...a: any[]) => any) => void;
+/** Wraps a method on a shared prototype once. `wrap` gets the original method and returns its replacement. */
+type PatchProto = (proto: unknown, method: string, wrap: (orig: (...args: unknown[]) => unknown) => (...args: never[]) => unknown) => void;
+
+/** The canvas, as the labels use it. */
+interface LabelCanvas extends Canvas {
+  requestSave?(addHistory?: boolean): void;
+}
+
+/** Obsidian's own label on a line. */
+interface NativeLabel {
+  wrapperEl?: HTMLElement;
+  textareaEl?: HTMLTextAreaElement;
+  isEditing?: boolean;
+  /** The line the label belongs to. */
+  edge?: LabelEdge;
+  render?(): void;
+  blur?(): void;
+  [key: string]: unknown;
+}
+
+/** A line, with the label parts Obsidian has and the ones we keep on it. */
+interface LabelEdge extends CanvasEdge {
+  canvas?: LabelCanvas;
+  labelElement?: NativeLabel;
+  [HANDLES]?: Handle[];
+}
 
 export class LineLabels {
-  private edges = new Set<AnyObj>();
+  private edges = new Set<LabelEdge>();
   /** Removes every listener we add to Obsidian's own labels when the plugin unloads. */
   private abort = new AbortController();
   /** Labels beside a line sit a box-width away, so re-place them when their size changes (typing, zooming). */
-  private sizes = new WeakMap<Element, AnyObj>();
+  private sizes = new WeakMap<Element, LabelEdge>();
   private resizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(entries => {
-    const edges = new Set<AnyObj>();
+    const edges = new Set<LabelEdge>();
     for (const entry of entries) {
       const edge = this.sizes.get(entry.target);
       if (edge) edges.add(edge);
@@ -79,56 +104,69 @@ export class LineLabels {
   }
 
   /** Patch the edge class (once) for clicks, deselection and removal. */
-  watchEdge(edge: AnyObj) {
-    const self = this;
-    const proto = Object.getPrototypeOf(edge);
+  watchEdge(line: CanvasEdge) {
+    const edge: LabelEdge = line;
+    const proto: unknown = Object.getPrototypeOf(edge);
+    const addAt = (target: LabelEdge, evt: MouseEvent) => this.addAt(target, evt);
+    const afterEditLabel = (target: LabelEdge) => {
+      this.wireNative(target);
+      this.placeNative(target);
+    };
+    const afterBlur = (target: LabelEdge) => {
+      for (const handle of this.handles(target).slice()) this.finishEditing(target, handle);
+      this.dropStalePos(target);
+    };
+    const forget = (target: LabelEdge) => {
+      this.removeHandles(target);
+      this.edges.delete(target);
+    };
 
     // Double-clicking a line adds a label at that spot. The first click selects
     // the line as usual; a single click on a selected line leaves it as it is
     // (Obsidian would start a label).
-    this.patchProto(proto, "onClick", orig => function (this: AnyObj, evt: MouseEvent, ...rest: any[]) {
+    this.patchProto(proto, "onClick", orig => function (this: LabelEdge, evt: MouseEvent, ...rest: unknown[]) {
       const canvas = this.canvas;
       if (evt?.button === 0 && !evt.shiftKey && canvas && !canvas.readonly && canvas.selection?.size === 1 && canvas.selection.has(this)) {
         if (evt.detail < 2) return;
         try {
-          if (self.addAt(this, evt)) return;
+          if (addAt(this, evt)) return;
         } catch (err) { console.error("[CanvasFlow] add label", err); }
       }
-      return orig.call(this, evt, ...rest);
+      const result: unknown = orig.call(this, evt, ...rest);
+      return result;
     });
 
-    this.patchProto(proto, "editLabel", orig => function (this: AnyObj, ...args: any[]) {
-      const result = orig.apply(this, args);
+    this.patchProto(proto, "editLabel", orig => function (this: LabelEdge, ...args: unknown[]) {
+      const result: unknown = orig.apply(this, args);
       try {
-        self.wireNative(this);
-        self.placeNative(this);
+        afterEditLabel(this);
       } catch { /* ignore */ }
       return result;
     });
 
     // Deselecting a line ends label editing.
-    this.patchProto(proto, "blur", orig => function (this: AnyObj, ...args: any[]) {
-      const result = orig.apply(this, args);
+    this.patchProto(proto, "blur", orig => function (this: LabelEdge, ...args: unknown[]) {
+      const result: unknown = orig.apply(this, args);
       try {
-        for (const handle of self.handles(this).slice()) self.finishEditing(this, handle);
-        self.dropStalePos(this);
+        afterBlur(this);
       } catch { /* ignore */ }
       return result;
     });
 
-    this.patchProto(proto, "destroy", orig => function (this: AnyObj, ...args: any[]) {
+    this.patchProto(proto, "destroy", orig => function (this: LabelEdge, ...args: unknown[]) {
       try {
-        self.removeHandles(this);
-        self.edges.delete(this);
+        forget(this);
       } catch { /* ignore */ }
-      return orig.apply(this, args);
+      const result: unknown = orig.apply(this, args);
+      return result;
     });
 
     this.sync(edge);
   }
 
   /** Match the label elements to the line's data. Runs after every render (edits, undo, redo). */
-  sync(edge: AnyObj) {
+  sync(line: CanvasEdge) {
+    const edge: LabelEdge = line;
     this.wireNative(edge);
     this.dropStalePos(edge);
 
@@ -158,7 +196,8 @@ export class LineLabels {
   }
 
   /** Put every label where it belongs on the line as drawn now. Runs on every card move. */
-  layout(edge: AnyObj) {
+  layout(line: CanvasEdge) {
+    const edge: LabelEdge = line;
     this.placeNative(edge);
     const handles = this.handles(edge);
     if (!handles.length) return;
@@ -171,69 +210,74 @@ export class LineLabels {
 
   // ---------- data ----------
 
-  private read(edge: AnyObj, key: string): unknown {
+  private read(edge: LabelEdge, key: string): unknown {
     try {
-      return edge.unknownData ? edge.unknownData[key] : edge.getData?.()?.[key];
+      if (edge.unknownData) return edge.unknownData[key];
+      const data = edge.getData?.();
+      return data ? (data as unknown as Record<string, unknown>)[key] : undefined;
     } catch { return undefined; }
   }
 
   /** Write an extra key on the edge; `undefined` removes it. */
-  private write(edge: AnyObj, key: string, value: unknown) {
+  private write(edge: LabelEdge, key: string, value: unknown) {
     const next = { ...(edge.unknownData ?? {}) };
     if (value === undefined) delete next[key];
     else next[key] = value;
     edge.unknownData = next;
   }
 
-  private getPos(edge: AnyObj): LabelPos | null {
+  private getPos(edge: LabelEdge): LabelPos | null {
     return cleanPos(this.read(edge, POS_KEY));
   }
 
-  private setPos(edge: AnyObj, pos: LabelPos | null) {
+  private setPos(edge: LabelEdge, pos: LabelPos | null) {
     this.write(edge, POS_KEY, pos && !isMiddle(pos) ? pos : undefined);
   }
 
-  private getExtras(edge: AnyObj): ExtraLabel[] {
+  private getExtras(edge: LabelEdge): ExtraLabel[] {
     const stored = this.read(edge, LABELS_KEY);
-    if (!Array.isArray(stored)) return [];
-    return stored
-      .filter(item => item && typeof item === "object" && typeof item.text === "string")
-      .map(item => ({ text: item.text, ...(cleanPos(item) ?? { at: 0.5 }) }));
+    if (!isArray(stored)) return [];
+    const list: ExtraLabel[] = [];
+    for (const item of stored) {
+      if (isRecord(item) && typeof item.text === "string") list.push({ text: item.text, ...(cleanPos(item) ?? { at: 0.5 }) });
+    }
+    return list;
   }
 
-  private setExtras(edge: AnyObj, list: ExtraLabel[]) {
+  private setExtras(edge: LabelEdge, list: ExtraLabel[]) {
     this.write(edge, LABELS_KEY, list.length ? list : undefined);
   }
 
   /** A position left behind by a label that's gone shouldn't apply to the next one. */
-  private dropStalePos(edge: AnyObj) {
+  private dropStalePos(edge: LabelEdge) {
     if (!edge.label && !edge.labelElement && this.read(edge, POS_KEY) !== undefined) this.write(edge, POS_KEY, undefined);
   }
 
-  private watchSize(edge: AnyObj, el: Element | null | undefined) {
+  private watchSize(edge: LabelEdge, el: Element | null | undefined) {
     if (!el || !this.resizes || this.sizes.has(el)) return;
     this.sizes.set(el, edge);
     this.resizes.observe(el);
   }
 
-  private handles(edge: AnyObj): Handle[] {
-    return Array.isArray(edge[HANDLES]) ? edge[HANDLES] : [];
+  private handles(edge: LabelEdge): Handle[] {
+    const handles = edge[HANDLES];
+    return Array.isArray(handles) ? handles : [];
   }
 
-  private removeHandles(edge: AnyObj) {
+  private removeHandles(edge: LabelEdge) {
     for (const handle of this.handles(edge)) handle.wrapperEl.remove();
     delete edge[HANDLES];
   }
 
   // ---------- geometry ----------
 
-  private pathEl(edge: AnyObj): SVGPathElement | null {
+  private pathEl(edge: LabelEdge): SVGPathElement | null {
     const el = edge.path?.display;
     return el && typeof el.getTotalLength === "function" ? el : null;
   }
 
   /** The point `at` of the way along the line, and the direction across the line there (pointing to side 1). */
-  private frame(edge: AnyObj, at: number): { point: Point; normal: Point } | null {
+  private frame(edge: LabelEdge, at: number): { point: Point; normal: Point } | null {
     try {
       const path = this.pathEl(edge);
       const total = path?.getTotalLength() ?? 0;
@@ -259,7 +303,7 @@ export class LineLabels {
    * coordinates. A label beside the line is pushed out just far enough for
    * its box (`sizeEl`) to clear the line.
    */
-  private pointFor(edge: AnyObj, pos: LabelPos, sizeEl?: HTMLElement | null): Point | null {
+  private pointFor(edge: LabelEdge, pos: LabelPos, sizeEl?: HTMLElement | null): Point | null {
     const frame = this.frame(edge, pos.at);
     if (!frame) return null;
     if (!pos.side) return frame.point;
@@ -269,7 +313,7 @@ export class LineLabels {
   }
 
   /** The point on the line closest to `target`: how far along it is, and how far away. */
-  private nearest(edge: AnyObj, target: Point): { at: number; distance: number; total: number } | null {
+  private nearest(edge: LabelEdge, target: Point): { at: number; distance: number; total: number } | null {
     try {
       const path = this.pathEl(edge);
       const total = path?.getTotalLength() ?? 0;
@@ -302,7 +346,7 @@ export class LineLabels {
    * spot along the line (the middle, when close), on the line if the label is
    * near it and otherwise on whichever side it was dragged to.
    */
-  private posAt(edge: AnyObj, center: Point): LabelPos | null {
+  private posAt(edge: LabelEdge, center: Point): LabelPos | null {
     const near = this.nearest(edge, center);
     if (!near) return null;
     const snap = SNAP / (Number(edge.canvas?.scale) || 1);
@@ -317,17 +361,17 @@ export class LineLabels {
   // ---------- Obsidian's own label ----------
 
   /** Make the native label draggable, and keep it where it was put. */
-  private wireNative(edge: AnyObj) {
+  private wireNative(edge: LabelEdge) {
     const label = edge.labelElement;
-    const wrapperEl: HTMLElement | undefined = label?.wrapperEl;
+    const wrapperEl = label?.wrapperEl;
     if (!label || !wrapperEl || label[WIRED] === this.abort) return;
     label[WIRED] = this.abort;
     this.watchSize(edge, wrapperEl.firstElementChild);
 
-    const self = this;
-    this.patchProto(Object.getPrototypeOf(label), "render", orig => function (this: AnyObj, ...args: any[]) {
-      const result = orig.apply(this, args);
-      try { if (this.edge) self.placeNative(this.edge); } catch { /* ignore */ }
+    const place = (target: LabelEdge) => this.placeNative(target);
+    this.patchProto(Object.getPrototypeOf(label), "render", orig => function (this: NativeLabel, ...args: unknown[]) {
+      const result: unknown = orig.apply(this, args);
+      try { if (this.edge) place(this.edge); } catch { /* ignore */ }
       return result;
     });
 
@@ -342,8 +386,8 @@ export class LineLabels {
     });
   }
 
-  private placeNative(edge: AnyObj) {
-    const wrapperEl: HTMLElement | undefined = edge.labelElement?.wrapperEl;
+  private placeNative(edge: LabelEdge) {
+    const wrapperEl = edge.labelElement?.wrapperEl;
     const pos = wrapperEl ? this.getPos(edge) : null;
     if (!wrapperEl || !pos) return;
     const point = this.pointFor(edge, pos, wrapperEl.firstElementChild as HTMLElement | null);
@@ -353,9 +397,10 @@ export class LineLabels {
   // ---------- adding ----------
 
   /** Add a label where the line was clicked. False if the spot can't be worked out. */
-  private addAt(edge: AnyObj, evt: MouseEvent): boolean {
-    const canvas = edge.canvas;
-    const pos = this.posAt(edge, canvas.posFromEvt(evt));
+  private addAt(edge: LabelEdge, evt: MouseEvent): boolean {
+    const pointer = edge.canvas?.posFromEvt?.(evt);
+    if (!pointer) return false;
+    const pos = this.posAt(edge, pointer);
     if (!pos) return false;
     const onLine: LabelPos = { at: pos.at };
 
@@ -380,10 +425,12 @@ export class LineLabels {
 
   // ---------- extra labels ----------
 
-  private createHandle(edge: AnyObj): Handle {
+  private createHandle(edge: LabelEdge): Handle {
     const canvas = edge.canvas;
-    const wrapperEl: HTMLElement = canvas.canvasEl.createDiv(`canvas-path-label-wrapper ${EXTRA_CLASS}`);
-    const textEl: HTMLElement = wrapperEl.createDiv({
+    const canvasEl = canvas?.canvasEl;
+    if (!canvas || !canvasEl) throw new Error("[CanvasFlow] line has no canvas");
+    const wrapperEl = canvasEl.createDiv(`canvas-path-label-wrapper ${EXTRA_CLASS}`);
+    const textEl = wrapperEl.createDiv({
       cls: "canvas-path-label",
       attr: { contenteditable: "false", "data-placeholder": "Add text" },
     });
@@ -438,11 +485,11 @@ export class LineLabels {
     return handle;
   }
 
-  private startEditing(edge: AnyObj, handle: Handle, point?: { x: number; y: number }) {
+  private startEditing(edge: LabelEdge, handle: Handle, point?: { x: number; y: number }) {
     for (const other of this.handles(edge).slice()) {
       if (other !== handle) this.finishEditing(edge, other);
     }
-    try { if (edge.labelElement?.isEditing) edge.labelElement.blur(); } catch { /* ignore */ }
+    try { if (edge.labelElement?.isEditing) edge.labelElement.blur?.(); } catch { /* ignore */ }
 
     const { textEl } = handle;
     handle.editing = true;
@@ -462,7 +509,7 @@ export class LineLabels {
     textEl.focus();
   }
 
-  private finishEditing(edge: AnyObj, handle: Handle) {
+  private finishEditing(edge: LabelEdge, handle: Handle) {
     if (!handle.editing) return;
     handle.editing = false;
     const { textEl } = handle;
@@ -476,11 +523,11 @@ export class LineLabels {
     // An emptied label is removed.
     if (!text.trim()) this.removeExtra(edge, handle);
     if (changed) {
-      try { edge.canvas.requestSave?.(); } catch { /* ignore */ }
+      try { edge.canvas?.requestSave?.(); } catch { /* ignore */ }
     }
   }
 
-  private removeExtra(edge: AnyObj, handle: Handle) {
+  private removeExtra(edge: LabelEdge, handle: Handle) {
     const handles = this.handles(edge);
     const i = handles.indexOf(handle);
     if (i < 0) return;
@@ -492,8 +539,8 @@ export class LineLabels {
   }
 
   /** Give an extra label the line's color, the way Obsidian colors its own label. */
-  private copyColor(edge: AnyObj, el: HTMLElement) {
-    const source: Element | undefined = edge.lineGroupEl;
+  private copyColor(edge: LabelEdge, el: HTMLElement) {
+    const source = edge.lineGroupEl;
     for (const cls of Array.from(el.classList)) {
       if (cls.startsWith("mod-canvas-color")) el.classList.remove(cls);
     }
@@ -503,7 +550,7 @@ export class LineLabels {
     for (const cls of Array.from(source.classList)) {
       if (cls.startsWith("mod-canvas-color")) el.classList.add(cls);
     }
-    const custom = (source as SVGElement).style?.getPropertyValue("--canvas-color");
+    const custom = source.style?.getPropertyValue("--canvas-color");
     if (custom) el.style.setProperty("--canvas-color", custom);
   }
 
@@ -511,7 +558,7 @@ export class LineLabels {
 
   /** Drag a label along its line, or off it to one side. A press that doesn't move stays a click. */
   private wireDrag(
-    edge: AnyObj,
+    edge: LabelEdge,
     wrapperEl: HTMLElement,
     label: { isEditing: () => boolean; get: () => LabelPos | null; set: (pos: LabelPos | null) => void },
   ) {
@@ -535,7 +582,7 @@ export class LineLabels {
 
       const doc = wrapperEl.ownerDocument;
       const start = this.pointFor(edge, label.get() ?? { at: 0.5 }, wrapperEl.firstElementChild as HTMLElement | null);
-      const pointer: Point = canvas.posFromEvt(down);
+      const pointer = canvas.posFromEvt?.(down);
       if (!start || !pointer) return;
       const grab = { x: start.x - pointer.x, y: start.y - pointer.y };
       const before = JSON.stringify(label.get());
@@ -549,7 +596,8 @@ export class LineLabels {
           try { if (!canvas.selection?.has(edge)) canvas.selectOnly?.(edge); } catch { /* ignore */ }
         }
         evt.preventDefault();
-        const at: Point = canvas.posFromEvt(evt);
+        const at = canvas.posFromEvt?.(evt);
+        if (!at) return;
         const pos = this.posAt(edge, { x: at.x + grab.x, y: at.y + grab.y });
         if (pos) label.set(pos);
       };
@@ -573,11 +621,20 @@ export class LineLabels {
 }
 
 function cleanPos(value: unknown): LabelPos | null {
-  const v = value as AnyObj;
-  if (!v || typeof v !== "object" || typeof v.at !== "number" || !Number.isFinite(v.at)) return null;
-  const pos: LabelPos = { at: clamp01(v.at) };
-  if (v.side === 1 || v.side === -1) pos.side = v.side;
+  if (!isRecord(value)) return null;
+  const { at, side } = value;
+  if (typeof at !== "number" || !Number.isFinite(at)) return null;
+  const pos: LabelPos = { at: clamp01(at) };
+  if (side === 1 || side === -1) pos.side = side;
   return pos;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object";
+}
+
+function isArray(value: unknown): value is unknown[] {
+  return Array.isArray(value);
 }
 
 /** On the line at its middle: where Obsidian puts a label anyway. */

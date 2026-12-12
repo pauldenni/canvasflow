@@ -2,6 +2,8 @@ import { Menu, Notice, Plugin, setIcon, setTooltip } from "obsidian";
 import { SHAPES, SHAPES_BY_ID, SHAPE_KEY, SHAPE_STROKE, ShapeDef, buildShapeIcon, buildShapeSvg, drawShape } from "./shapeGeometry";
 import { LineStyle, LineTools, showStrokeMenu } from "./lineTools";
 import { clearCanvasFlowMarks } from "./cleanup";
+import type { CardData } from "./canvasData";
+import type { BBox, Canvas, CanvasEdge, CanvasEditMode, CanvasItem, CanvasNode, CanvasView, Point } from "./canvasInternals";
 
 /**
  * Extra tools in the Obsidian Canvas card action bar:
@@ -49,7 +51,41 @@ const NODE_SHAPE = "__canvasflowShape";
 const NODE_SHAPE_KEY = "__canvasflowShapeKey";
 const NOTICE_THROTTLE_MS = 1500;
 
-type AnyObj = any;
+/** A method being wrapped, as `patchProto` hands it over. */
+type OrigMethod = (this: unknown, ...args: unknown[]) => unknown;
+/** Any function: what a wrapper may return, whatever its `this` and arguments. */
+type WrappedMethod = (this: never, ...args: never[]) => unknown;
+
+/** The floating action bar shown above the selection. */
+interface CanvasMenu {
+  canvas?: Canvas;
+  containerEl?: HTMLElement;
+  menuEl?: HTMLElement;
+  render?(): void;
+  [key: string]: unknown;
+}
+
+/** A text card's editor, which knows the card it belongs to. */
+interface OwnedEditMode extends CanvasEditMode {
+  owner?: { node?: CanvasNode; [key: string]: unknown };
+}
+
+/** A line, which has a bounding box like a card. */
+interface BoxedEdge extends CanvasEdge {
+  getBBox?(): BBox;
+}
+
+/** Starts dragging a new card's outline; `onDrop` gets where it was dropped (top-left). */
+type DragTempNode = (evt: PointerEvent, size: { width: number; height: number }, onDrop: (pos: Point) => void) => void;
+
+function isDragTempNode(value: unknown): value is DragTempNode {
+  return typeof value === "function";
+}
+
+/** True for a promise or anything else with a `then` method. */
+function isThenable(value: unknown): value is PromiseLike<unknown> {
+  return !!value && typeof (value as { then?: unknown }).then === "function";
+}
 
 /** A shape's outline; the default is a solid 1px line, like a card border. */
 export interface ShapeOutline {
@@ -74,7 +110,7 @@ export class CardTools {
     private plugin: Plugin,
     private formattingEnabled: () => boolean,
     /** Copies the selection as Mermaid code; `asCodeBlock` wraps it for pasting into a note. */
-    private copyAsMermaid?: (canvas: AnyObj, asCodeBlock: boolean) => void,
+    private copyAsMermaid?: (canvas: Canvas, asCodeBlock: boolean) => void,
     /** Opens (or reveals) the Mermaid code panel in the right sidebar. */
     private openMermaidPanel?: () => void,
   ) {
@@ -110,9 +146,9 @@ export class CardTools {
    */
   private cleanUp() {
     const leaves = this.plugin.app.workspace.getLeavesOfType("canvas");
-    const canvases: AnyObj[] = [];
+    const canvases: Canvas[] = [];
     for (const leaf of leaves) {
-      const view = leaf.view as AnyObj;
+      const view = leaf.view as CanvasView | undefined;
       const canvas = view?.canvas;
       if (canvas) canvases.push(canvas);
       for (const node of canvas?.nodes instanceof Map ? canvas.nodes.values() : []) {
@@ -134,11 +170,11 @@ export class CardTools {
     }, 0);
   }
 
-  private getOpenCanvases(): AnyObj[] {
+  private getOpenCanvases(): Canvas[] {
     return this.plugin.app.workspace
       .getLeavesOfType("canvas")
-      .map(leaf => (leaf.view as AnyObj)?.canvas)
-      .filter(Boolean);
+      .map(leaf => (leaf.view as CanvasView | undefined)?.canvas)
+      .filter((canvas): canvas is Canvas => !!canvas);
   }
 
   private attachToOpenCanvases() {
@@ -151,50 +187,57 @@ export class CardTools {
     }
   }
 
-  private patchCanvas(canvas: AnyObj) {
-    const self = this;
-    const proto = Object.getPrototypeOf(canvas);
+  private patchCanvas(canvas: Canvas) {
+    // The wrappers below need Obsidian's `this`, so they reach CardTools through these.
+    const watchNode = (node: CanvasNode) => this.watchNode(node);
+    const asSystemChange = <T>(run: () => T) => this.asSystemChange(run);
+    const lockedByUser = (node: CanvasNode) => this.systemChange === 0 && this.isLocked(node);
+    const notice = (message: string) => this.notice(message);
+    const isLocked = (node: CanvasNode) => this.isLocked(node);
+    const renderButtons = (menu: CanvasMenu) => this.renderButtons(menu);
+    const centerMenu = (menu: CanvasMenu) => this.centerMenu(menu);
+    const proto: unknown = Object.getPrototypeOf(canvas);
 
     // New nodes (created, pasted, duplicated, restored by undo).
-    this.patchProto(proto, "addNode", orig => function (this: AnyObj, node: AnyObj, ...rest: any[]) {
-      const result = orig.call(this, node, ...rest);
-      self.watchNode(node);
+    this.patchProto(proto, "addNode", orig => function (this: Canvas, node: CanvasNode, ...rest: unknown[]) {
+      const result: unknown = orig.call(this, node, ...rest);
+      watchNode(node);
       return result;
     });
 
     // Obsidian rebuilding the canvas may move or remove locked cards.
     for (const method of ["importData", "clear"]) {
-      this.patchProto(proto, method, orig => function (this: AnyObj, ...args: any[]) {
-        return self.asSystemChange(() => orig.apply(this, args));
+      this.patchProto(proto, method, orig => function (this: Canvas, ...args: unknown[]) {
+        return asSystemChange((): unknown => orig.apply(this, args));
       });
     }
 
     // Deleting: Delete/Backspace, the trash button, Cut and "Remove" all end here.
-    this.patchProto(proto, "removeNode", orig => function (this: AnyObj, node: AnyObj, ...rest: any[]) {
-      if (self.systemChange === 0 && self.isLocked(node)) {
-        self.notice("Locked cards can't be deleted. Unlock them first.");
+    this.patchProto(proto, "removeNode", orig => function (this: Canvas, node: CanvasNode, ...rest: unknown[]) {
+      if (lockedByUser(node)) {
+        notice("Locked cards can't be deleted. Unlock them first.");
         return;
       }
-      return orig.call(this, node, ...rest);
+      return orig.call(this, node, ...rest) as unknown;
     });
 
     // Grabbing a locked card doesn't start a drag (it still gets selected).
     // Locked cards in a selection dragged by another card stay put (see moveAndResize).
-    this.patchProto(proto, "handleSelectionDrag", orig => function (this: AnyObj, evt: AnyObj, el: AnyObj, node: AnyObj, ...rest: any[]) {
-      if (node && self.isLocked(node)) {
+    this.patchProto(proto, "handleSelectionDrag", orig => function (this: Canvas, evt: unknown, el: unknown, node: CanvasNode | undefined, ...rest: unknown[]) {
+      if (node && isLocked(node)) {
         if (!this.selection?.has?.(node)) this.selectOnly?.(node);
         return;
       }
-      return orig.call(this, evt, el, node, ...rest);
+      return orig.call(this, evt, el, node, ...rest) as unknown;
     });
 
     // The floating action bar shown above the selection.
     const menu = canvas.menu;
     if (menu) {
-      this.patchProto(Object.getPrototypeOf(menu), "render", orig => function (this: AnyObj, ...args: any[]) {
-        const result = orig.apply(this, args);
-        try { self.renderButtons(this); } catch (err) { console.error("[CanvasFlow] card buttons", err); }
-        try { self.centerMenu(this); } catch { /* ignore */ }
+      this.patchProto(Object.getPrototypeOf(menu) as unknown, "render", orig => function (this: CanvasMenu, ...args: unknown[]) {
+        const result: unknown = orig.apply(this, args);
+        try { renderButtons(this); } catch (err) { console.error("[CanvasFlow] card buttons", err); }
+        try { centerMenu(this); } catch { /* ignore */ }
         return result;
       });
       try { menu.render?.(); } catch { /* ignore */ }
@@ -206,43 +249,48 @@ export class CardTools {
   }
 
   /** Patch the node's class once (per card type) and apply its current styling. */
-  private watchNode(node: AnyObj) {
+  private watchNode(node: CanvasNode | null | undefined) {
     if (!node) return;
-    const proto = Object.getPrototypeOf(node);
-    const self = this;
+    const proto: unknown = Object.getPrototypeOf(node);
+    // The wrappers below need Obsidian's `this`, so they reach CardTools through these.
+    const applyStyle = (n: CanvasNode) => this.applyStyle(n);
+    const lockedByUser = (n: CanvasNode) => this.systemChange === 0 && this.isLocked(n);
+    const renderShape = (n: CanvasNode) => this.renderShape(n);
+    const syncEditorSoon = (n: CanvasNode) => this.syncEditorSoon(n);
+    const asSystemChange = <T>(run: () => T) => this.asSystemChange(run);
 
     // Data changes (undo, redo, edits) re-apply styling.
-    this.patchProto(proto, "setData", orig => function (this: AnyObj, ...args: any[]) {
-      const result = orig.apply(this, args);
-      self.applyStyle(this);
+    this.patchProto(proto, "setData", orig => function (this: CanvasNode, ...args: unknown[]) {
+      const result: unknown = orig.apply(this, args);
+      applyStyle(this);
       return result;
     });
 
     // Every move and resize (dragging, arrow keys, resize handles, auto-fit) goes through here.
-    this.patchProto(proto, "moveAndResize", orig => function (this: AnyObj, ...args: any[]) {
-      if (self.systemChange === 0 && self.isLocked(this)) return;
-      return orig.apply(this, args);
+    this.patchProto(proto, "moveAndResize", orig => function (this: CanvasNode, ...args: unknown[]) {
+      if (lockedByUser(this)) return;
+      return orig.apply(this, args) as unknown;
     });
 
     // Shapes are drawn for the card's size, so redraw when it changes.
-    this.patchProto(proto, "render", orig => function (this: AnyObj, ...args: any[]) {
-      const result = orig.apply(this, args);
+    this.patchProto(proto, "render", orig => function (this: CanvasNode, ...args: unknown[]) {
+      const result: unknown = orig.apply(this, args);
       if (this[NODE_SHAPE] || this[NODE_SHAPE_KEY]) {
-        try { self.renderShape(this); } catch (err) { console.error("[CanvasFlow] shape", err); }
+        try { renderShape(this); } catch (err) { console.error("[CanvasFlow] shape", err); }
       }
       return result;
     });
 
     // Editing opens the text in an iframe; carry the card's formatting into it.
-    this.patchProto(proto, "startEditing", orig => function (this: AnyObj, ...args: any[]) {
-      const result = orig.apply(this, args);
-      try { self.syncEditorSoon(this); } catch { /* ignore */ }
+    this.patchProto(proto, "startEditing", orig => function (this: CanvasNode, ...args: unknown[]) {
+      const result: unknown = orig.apply(this, args);
+      try { syncEditorSoon(this); } catch { /* ignore */ }
       return result;
     });
 
     // "Convert to file" replaces the card with a new file card; let it remove the old one.
-    this.patchProto(proto, "convertToFile", orig => function (this: AnyObj, ...args: any[]) {
-      return self.asSystemChange(() => orig.apply(this, args));
+    this.patchProto(proto, "convertToFile", orig => function (this: CanvasNode, ...args: unknown[]) {
+      return asSystemChange((): unknown => orig.apply(this, args));
     });
 
     this.applyStyle(node);
@@ -258,8 +306,8 @@ export class CardTools {
       this.systemChange--;
       throw err;
     }
-    if (result && typeof (result as AnyObj).then === "function") {
-      (result as AnyObj).then(
+    if (isThenable(result)) {
+      result.then(
         () => { this.systemChange--; },
         () => { this.systemChange--; },
       );
@@ -269,25 +317,27 @@ export class CardTools {
     return result;
   }
 
-  private applyAll(canvas: AnyObj) {
-    const nodes: AnyObj[] = canvas.nodes instanceof Map ? Array.from(canvas.nodes.values()) : [];
+  private applyAll(canvas: Canvas) {
+    const nodes: CanvasNode[] = canvas.nodes instanceof Map ? Array.from(canvas.nodes.values()) : [];
     for (const node of nodes) this.watchNode(node);
     this.lines.applyAll(canvas);
   }
 
   /** Wrap a method on a shared prototype once; restored when the plugin unloads. */
-  private patchProto(proto: AnyObj, method: string, wrap: (orig: (...a: any[]) => any) => (...a: any[]) => any) {
-    if (!proto || typeof proto[method] !== "function") return;
-    let done = this.patched.get(proto);
-    if (!done) this.patched.set(proto, (done = new Set()));
+  private patchProto(proto: unknown, method: string, wrap: (orig: OrigMethod) => WrappedMethod) {
+    if (!proto || (typeof proto !== "object" && typeof proto !== "function")) return;
+    const target = proto as Record<string, unknown>;
+    const orig = target[method];
+    if (typeof orig !== "function") return;
+    let done = this.patched.get(target);
+    if (!done) this.patched.set(target, (done = new Set()));
     if (done.has(method)) return;
 
-    const orig = proto[method];
-    proto[method] = wrap(orig);
+    target[method] = wrap(orig as OrigMethod);
     done.add(method);
 
     this.plugin.register(() => {
-      proto[method] = orig;
+      target[method] = orig;
       done?.delete(method);
     });
   }
@@ -301,45 +351,46 @@ export class CardTools {
 
   // ---------- data ----------
 
-  private getData(node: AnyObj): AnyObj | null {
+  private getData(node: CanvasNode | null | undefined): CardData | null {
     try { return node?.getData?.() ?? null; } catch { return null; }
   }
 
-  private isCard(item: AnyObj): boolean {
-    return !!item?.nodeEl && !!this.getData(item)?.type;
+  /** Cards have an element and data with a type; lines have neither. */
+  private isCard(item: CanvasItem | null | undefined): item is CanvasNode {
+    return !!item?.nodeEl && !!this.getData(item as CanvasNode)?.type;
   }
 
-  private isTextNode(node: AnyObj): boolean {
+  private isTextNode(node: CanvasNode): boolean {
     return this.getData(node)?.type === "text";
   }
 
-  private isLocked(node: AnyObj): boolean {
+  private isLocked(node: CanvasNode): boolean {
     return this.getData(node)?.[LOCK_KEY] === true;
   }
 
   /** Shapes are centered unless you choose otherwise; standard cards are left-aligned. */
-  private defaultAlign(node: AnyObj): TextAlign {
+  private defaultAlign(node: CanvasNode): TextAlign {
     return this.getShape(node) ? "center" : "left";
   }
 
   /** The card's text style, with its alignment always filled in. */
-  private getStyle(node: AnyObj): CardTextStyle {
+  private getStyle(node: CanvasNode): CardTextStyle {
     const stored: CardTextStyle = { ...(this.getData(node)?.[TEXT_KEY] ?? {}) };
     return { ...stored, align: stored.align ?? this.defaultAlign(node) };
   }
 
   /** Write extra keys onto a node's data; `undefined` removes a key. */
-  private updateData(node: AnyObj, changes: Record<string, unknown>) {
-    const next = { ...node.getData() };
+  private updateData(node: CanvasNode, changes: Record<string, unknown>) {
+    const next: CardData = { ...node.getData!() };
     for (const [key, value] of Object.entries(changes)) {
       if (value === undefined) delete next[key];
       else next[key] = value;
     }
-    this.asSystemChange(() => node.setData(next));
+    this.asSystemChange(() => node.setData!(next));
     this.applyStyle(node);
   }
 
-  private setStyle(node: AnyObj, style: CardTextStyle) {
+  private setStyle(node: CanvasNode, style: CardTextStyle) {
     const clean: CardTextStyle = {};
     if (style.align && style.align !== this.defaultAlign(node)) clean.align = style.align;
     if (style.bold) clean.bold = true;
@@ -347,12 +398,12 @@ export class CardTools {
     this.updateData(node, { [TEXT_KEY]: Object.keys(clean).length ? clean : undefined });
   }
 
-  private setLocked(node: AnyObj, locked: boolean) {
+  private setLocked(node: CanvasNode, locked: boolean) {
     this.updateData(node, { [LOCK_KEY]: locked ? true : undefined });
   }
 
-  private applyStyle(node: AnyObj) {
-    const el: HTMLElement | undefined = node?.nodeEl;
+  private applyStyle(node: CanvasNode) {
+    const el = node?.nodeEl;
     if (!el) return;
 
     const shape = this.getShape(node);
@@ -394,13 +445,13 @@ export class CardTools {
    * onto the iframe's <body>, which Obsidian leaves alone (it only syncs the
    * body's classes and the stylesheets, including this plugin's).
    */
-  private syncEditor(node: AnyObj): boolean {
+  private syncEditor(node: CanvasNode): boolean {
     if (!this.isTextNode(node)) return false;
     const editMode = node.child?.editMode;
     if (editMode) this.watchEditor(editMode);
 
     const iframe: HTMLIFrameElement | null =
-      editMode?.iframeEl ?? node.contentEl?.querySelector?.("iframe.embed-iframe") ?? null;
+      editMode?.iframeEl ?? node.contentEl?.querySelector?.<HTMLIFrameElement>("iframe.embed-iframe") ?? null;
     const body = iframe?.contentDocument?.body;
     if (!body) return false;
 
@@ -413,20 +464,21 @@ export class CardTools {
   }
 
   /** Re-sync when Obsidian reloads a card's editor iframe (it does when the card is re-attached). */
-  private watchEditor(editMode: AnyObj) {
-    const self = this;
-    this.patchProto(Object.getPrototypeOf(editMode), "onIframeLoad", orig => function (this: AnyObj, ...args: any[]) {
-      const result = orig.apply(this, args);
+  private watchEditor(editMode: CanvasEditMode) {
+    // The wrapper needs Obsidian's `this`, so it reaches CardTools through this.
+    const syncEditor = (node: CanvasNode) => this.syncEditor(node);
+    this.patchProto(Object.getPrototypeOf(editMode) as unknown, "onIframeLoad", orig => function (this: OwnedEditMode, ...args: unknown[]) {
+      const result: unknown = orig.apply(this, args);
       const node = this.owner?.node;
       if (node) {
-        try { self.syncEditor(node); } catch { /* ignore */ }
+        try { syncEditor(node); } catch { /* ignore */ }
       }
       return result;
     });
   }
 
   /** After editing starts, keep syncing until the editor iframe is ready. */
-  private syncEditorSoon(node: AnyObj) {
+  private syncEditorSoon(node: CanvasNode) {
     if (!this.isTextNode(node)) return;
     const win = node?.nodeEl?.win ?? window;
     let frames = 0;
@@ -437,20 +489,22 @@ export class CardTools {
     tick();
   }
 
-  private getShape(node: AnyObj): ShapeDef | undefined {
+  private getShape(node: CanvasNode): ShapeDef | undefined {
     if (!this.isTextNode(node)) return undefined;
     const id = this.getData(node)?.[SHAPE_KEY];
     return typeof id === "string" ? SHAPES_BY_ID.get(id) : undefined;
   }
 
   /** Draw (or remove) the shape outline behind a card's text. */
-  private renderShape(node: AnyObj) {
-    const el: HTMLElement | undefined = node?.nodeEl;
-    const container: HTMLElement | undefined = node?.containerEl;
+  private renderShape(node: CanvasNode) {
+    const el = node?.nodeEl;
+    const container = node?.containerEl;
     if (!el) return;
 
     const existing = container?.querySelector<SVGSVGElement>(`:scope > svg.${SHAPE_SVG_CLASS}`) ?? null;
-    const shape: ShapeDef | undefined = node[NODE_SHAPE] ? SHAPES_BY_ID.get(node[NODE_SHAPE]) : undefined;
+    // Only `applyStyle` sets this, always to a shape id or undefined.
+    const shapeId = node[NODE_SHAPE];
+    const shape: ShapeDef | undefined = typeof shapeId === "string" && shapeId ? SHAPES_BY_ID.get(shapeId) : undefined;
 
     if (!shape) {
       existing?.remove();
@@ -480,17 +534,17 @@ export class CardTools {
     el.style.setProperty("--canvasflow-inset-left", `${Math.round(left)}px`);
   }
 
-  private getSelectedCards(canvas: AnyObj): AnyObj[] {
-    const selection: Iterable<AnyObj> = canvas?.selection ?? [];
+  private getSelectedCards(canvas: Canvas | null | undefined): CanvasNode[] {
+    const selection: Iterable<CanvasItem> = canvas?.selection ?? [];
     return Array.from(selection).filter(item => this.isCard(item));
   }
 
   /** Apply a change to selected cards as a single undo step. */
-  private commit(canvas: AnyObj, nodes: AnyObj[], change: (node: AnyObj) => void) {
+  private commit(canvas: Canvas, nodes: CanvasNode[], change: (node: CanvasNode) => void) {
     if (!nodes.length) return;
     for (const node of nodes) change(node);
 
-    try { canvas.pushHistory?.(canvas.getData()); } catch { /* ignore */ }
+    try { canvas.pushHistory?.(canvas.getData!()); } catch { /* ignore */ }
     try { canvas.requestSave?.(); } catch { /* ignore */ }
     try { canvas.menu?.render?.(); } catch { /* ignore */ }
   }
@@ -502,13 +556,13 @@ export class CardTools {
    * before our buttons are added, which leaves it off to the right. Center it
    * again at its real width, kept inside the canvas like Obsidian does.
    */
-  private centerMenu(menu: AnyObj) {
+  private centerMenu(menu: CanvasMenu) {
     const canvas = menu.canvas;
-    const containerEl: HTMLElement | undefined = menu.containerEl;
-    const menuEl: HTMLElement | undefined = menu.menuEl;
+    const containerEl = menu.containerEl;
+    const menuEl = menu.menuEl;
     if (!canvas || !containerEl?.isConnected || !menuEl) return;
 
-    const items: AnyObj[] = Array.from(canvas.selection ?? []);
+    const items: Array<CanvasNode | BoxedEdge> = Array.from(canvas.selection ?? []);
     const rect = canvas.canvasRect;
     const scale = canvas.scale;
     const width = menuEl.getBoundingClientRect().width;
@@ -529,9 +583,9 @@ export class CardTools {
     containerEl.style.left = `${left}px`;
   }
 
-  private renderButtons(menu: AnyObj) {
+  private renderButtons(menu: CanvasMenu) {
     const canvas = menu.canvas ?? this.getOpenCanvases().find(c => c.menu === menu);
-    const menuEl: HTMLElement | null = menu.menuEl ?? canvas?.wrapperEl?.querySelector?.(".canvas-menu") ?? null;
+    const menuEl: HTMLElement | null = menu.menuEl ?? canvas?.wrapperEl?.querySelector?.<HTMLElement>(".canvas-menu") ?? null;
     if (!canvas || !menuEl) return;
 
     menuEl.querySelectorAll(`.${BUTTON_CLASS}`).forEach(el => el.remove());
@@ -661,25 +715,25 @@ export class CardTools {
 
   // ---------- shapes ----------
 
-  private getOutline(node: AnyObj): ShapeOutline {
+  private getOutline(node: CanvasNode): ShapeOutline {
     const stored = this.getData(node)?.[SHAPE_LINE_KEY];
     return stored && typeof stored === "object" ? { ...stored } : {};
   }
 
-  private setOutline(node: AnyObj, outline: ShapeOutline) {
+  private setOutline(node: CanvasNode, outline: ShapeOutline) {
     const clean: ShapeOutline = {};
     if (outline.style) clean.style = outline.style;
     if (outline.width && outline.width !== SHAPE_STROKE) clean.width = outline.width;
     this.updateData(node, { [SHAPE_LINE_KEY]: Object.keys(clean).length ? clean : undefined });
   }
 
-  private setShape(node: AnyObj, id: string | null) {
+  private setShape(node: CanvasNode, id: string | null) {
     this.updateData(node, { [SHAPE_KEY]: id ?? undefined });
   }
 
   /** The "Shapes" button in the bar at the bottom of the canvas. */
-  private addShapeButton(canvas: AnyObj) {
-    const bar: HTMLElement | undefined = canvas.cardMenuEl ?? canvas.wrapperEl?.querySelector?.(".canvas-card-menu");
+  private addShapeButton(canvas: Canvas) {
+    const bar = canvas.cardMenuEl ?? canvas.wrapperEl?.querySelector?.<HTMLElement>(".canvas-card-menu");
     if (!bar || bar.querySelector(`.${SHAPE_ADD_BUTTON_CLASS}`)) return;
 
     const button = createDiv();
@@ -710,9 +764,9 @@ export class CardTools {
   }
 
   /** The button at the end of the bar at the bottom of the canvas that opens the Mermaid code panel. */
-  private addMermaidPanelButton(canvas: AnyObj) {
+  private addMermaidPanelButton(canvas: Canvas) {
     if (!this.openMermaidPanel) return;
-    const bar: HTMLElement | undefined = canvas.cardMenuEl ?? canvas.wrapperEl?.querySelector?.(".canvas-card-menu");
+    const bar = canvas.cardMenuEl ?? canvas.wrapperEl?.querySelector?.<HTMLElement>(".canvas-card-menu");
     if (!bar || bar.querySelector(`.${MERMAID_PANEL_BUTTON_CLASS}`)) return;
 
     const button = createDiv();
@@ -730,10 +784,10 @@ export class CardTools {
   }
 
   /** Add a shape card, at the viewport center or at a dropped position (top-left). */
-  private createShape(canvas: AnyObj, shape: ShapeDef, topLeft?: { x: number; y: number }) {
+  private createShape(canvas: Canvas, shape: ShapeDef, topLeft?: Point) {
     if (canvas.readonly || typeof canvas.createTextNode !== "function") return;
     const node = canvas.createTextNode({
-      pos: topLeft ?? canvas.posCenter(),
+      pos: topLeft ?? canvas.posCenter!(),
       position: topLeft ? undefined : "center",
       size: { ...shape.size },
       save: false,
@@ -754,9 +808,10 @@ export class CardTools {
   }
 
   /** Drag a shape out of the picker onto the canvas, like the native add-card button. */
-  private dragShape(canvas: AnyObj, evt: PointerEvent, shape: ShapeDef) {
-    if (canvas.readonly || typeof canvas.dragTempNode !== "function") return;
-    canvas.dragTempNode(evt, { ...shape.size }, (pos: { x: number; y: number }) => {
+  private dragShape(canvas: Canvas, evt: PointerEvent, shape: ShapeDef) {
+    const dragTempNode = canvas.dragTempNode;
+    if (canvas.readonly || !isDragTempNode(dragTempNode)) return;
+    dragTempNode.call(canvas, evt, { ...shape.size }, (pos: Point) => {
       this.closePicker?.();
       try { canvas.deselectAll?.(); } catch { /* ignore */ }
       this.createShape(canvas, shape, pos);

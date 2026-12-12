@@ -11,6 +11,7 @@
  * Like the export and import, this works on plain canvas data.
  */
 
+import { CanvasDoc, CardData, LineData, StoredLabel, StrokeOptions, cardsOf, linesOf } from "./canvasData";
 import { codecFor, parseMermaid } from "./mermaidDiagrams";
 import { DIAGRAM_KEY, MERMAID_ID_KEY, PRESET_COLORS, isValidMermaidId, resolveMermaidIds } from "./mermaidExport";
 import {
@@ -18,8 +19,6 @@ import {
   mermaidToCanvas, newId, strokeOptions,
 } from "./mermaidImport";
 import { FlowEdge, Flowchart } from "./mermaidParse";
-
-type AnyObj = any;
 
 export interface MermaidSyncOptions {
   /** Names handed out to cards that have none saved (see resolveMermaidIds). */
@@ -30,7 +29,7 @@ export interface MermaidSyncOptions {
 
 export interface MermaidSyncResult {
   /** The canvas data with the code applied. The data passed in is left alone. */
-  data: AnyObj;
+  data: CanvasDoc;
   changed: boolean;
   cardsAdded: number;
   cardsRemoved: number;
@@ -42,14 +41,14 @@ export interface MermaidSyncResult {
 }
 
 /** A card's colour as the export writes it (preset number or #rrggbb), or undefined when it isn't exported. */
-function currentColor(item: AnyObj): string | undefined {
+function currentColor(item: CardData | LineData): string | undefined {
   const value = typeof item.color === "string" ? item.color.toLowerCase() : "";
   if (PRESET_COLORS[value]) return value;
   if (!/^#[0-9a-f]{6}$/.test(value)) return undefined;
   return Object.keys(PRESET_COLORS).find(k => PRESET_COLORS[k] === value) ?? value;
 }
 
-function setOrDelete(target: AnyObj, key: string, value: unknown) {
+function setOrDelete(target: Record<string, unknown>, key: string, value: unknown) {
   if (value === undefined || value === null || value === "") delete target[key];
   else target[key] = value;
 }
@@ -69,13 +68,13 @@ function boundsOf(rects: Rect[]): { minX: number; minY: number; maxX: number; ma
   return { minX, minY, maxX, maxY };
 }
 
-export function syncCanvasFromMermaid(data: AnyObj, source: string, options: MermaidSyncOptions = {}): MermaidSyncResult {
+export function syncCanvasFromMermaid(data: CanvasDoc, source: string, options: MermaidSyncOptions = {}): MermaidSyncResult {
   const chart: Flowchart = parseMermaid(source);
   const codec = codecFor(chart.kind);
-  const oldNodes: AnyObj[] = Array.isArray(data?.nodes) ? data.nodes.filter((n: AnyObj) => n?.id) : [];
-  const oldEdges: AnyObj[] = Array.isArray(data?.edges) ? data.edges : [];
+  const oldNodes = cardsOf(data).filter(n => n.id);
+  const oldEdges = linesOf(data);
   const center = options.center ?? { x: 0, y: 0 };
-  const oldById = new Map<string, AnyObj>(oldNodes.map(n => [n.id, n]));
+  const oldById = new Map<string, CardData>(oldNodes.map(n => [n.id, n]));
 
   const names = resolveMermaidIds(oldNodes, options.names, codec.reserved);
   codec.adjustNames?.(data, names);
@@ -83,13 +82,13 @@ export function syncCanvasFromMermaid(data: AnyObj, source: string, options: Mer
   const chartSubs = new Map(chart.subgraphs.map(s => [s.id, s]));
 
   // A card matches a node of the same name; a group matches a subgraph.
-  const matchOf = (node: AnyObj): string | null => {
+  const matchOf = (node: CardData): string | null => {
     const name = names.get(node.id);
     if (!name) return null;
     return (node.type === "group" ? chartSubs.has(name) : chartNodes.has(name)) ? name : null;
   };
   // Groups stay when the code has no groups (a mindmap): they aren't part of it.
-  const isKept = (node: AnyObj) => matchOf(node) !== null || node.canvasflowLocked === true
+  const isKept = (node: CardData) => matchOf(node) !== null || node.canvasflowLocked === true
     || (node.type === "group" && !codec.groups);
 
   const result: MermaidSyncResult = {
@@ -115,7 +114,7 @@ export function syncCanvasFromMermaid(data: AnyObj, source: string, options: Mer
   }
 
   // --- Cards and groups already on the canvas ---
-  const keptNodes: AnyObj[] = [];
+  const keptNodes: CardData[] = [];
   const canvasIdOf = new Map<string, string>();   // Mermaid name -> canvas id
   const rects = new Map<string, Rect>();           // Mermaid name -> place on the canvas
   const obstacles: Rect[] = [];
@@ -150,7 +149,7 @@ export function syncCanvasFromMermaid(data: AnyObj, source: string, options: Mer
         }
         if (node.canvasflowShape && !found.colorFree) {
           const outline = strokeOptions(found.styles, 1) ?? {};
-          const now = node.canvasflowShapeLine ?? {};
+          const now: StrokeOptions = node.canvasflowShapeLine ?? {};
           const nowWidth = now.width && now.width !== 1 ? now.width : undefined;
           if (outline.width !== nowWidth || outline.style !== now.style) {
             setOrDelete(node, "canvasflowShapeLine", Object.keys(outline).length ? outline : undefined);
@@ -219,7 +218,7 @@ export function syncCanvasFromMermaid(data: AnyObj, source: string, options: Mer
     return rect;
   };
 
-  const newCards: AnyObj[] = [];
+  const newCards: CardData[] = [];
   const pending = chart.nodes.filter(n => !canvasIdOf.has(n.id));
   while (pending.length) {
     let index = -1, anchor: Rect | undefined, after = true;
@@ -252,7 +251,7 @@ export function syncCanvasFromMermaid(data: AnyObj, source: string, options: Mer
     for (let p = chartSubs.get(id)?.parent ?? null; p && depth < 50; p = chartSubs.get(p)?.parent ?? null) depth++;
     return depth;
   };
-  const newGroups: AnyObj[] = [];
+  const newGroups: CardData[] = [];
   const newSubs = chart.subgraphs.filter(s => !canvasIdOf.has(s.id)).sort((a, b) => depthOf(b.id) - depthOf(a.id));
   for (const sub of newSubs) {
     const members: Rect[] = [];
@@ -265,7 +264,7 @@ export function syncCanvasFromMermaid(data: AnyObj, source: string, options: Mer
         width: box.maxX - box.minX + GROUP_PAD * 2, height: box.maxY - box.minY + GROUP_PAD * 2,
       }
       : freeSpot(EMPTY_GROUP);
-    const group: AnyObj = { id: newId(), type: "group", ...rect };
+    const group: CardData = { id: newId(), type: "group", ...rect };
     if (sub.title.trim()) group.label = sub.title;
     if (isValidMermaidId(sub.id, codec.reserved)) group[MERMAID_ID_KEY] = sub.id;
     group[DIAGRAM_KEY] = chart.kind;
@@ -291,7 +290,7 @@ export function syncCanvasFromMermaid(data: AnyObj, source: string, options: Mer
     waiting.get(key)!.push(edge);
   }
 
-  const keptEdges: AnyObj[] = [];
+  const keptEdges: LineData[] = [];
   for (const old of oldEdges) {
     if (!keptIds.has(old.fromNode) || !keptIds.has(old.toNode)) { result.linesRemoved++; continue; }
     const view = codec.edgeView(old, id => oldById.get(id));
@@ -316,7 +315,8 @@ export function syncCanvasFromMermaid(data: AnyObj, source: string, options: Mer
       for (const [key, value] of Object.entries(want.extra ?? {})) {
         if (key === "canvasflowLabels" && Array.isArray(value) && Array.isArray(old.canvasflowLabels)) {
           // Keep where each end label was moved to.
-          const placed = value.map((label: AnyObj, i: number) => (old.canvasflowLabels[i] ? { ...old.canvasflowLabels[i], text: label.text } : label));
+          const oldLabels: StoredLabel[] = old.canvasflowLabels;
+          const placed = (value as StoredLabel[]).map((label, i) => (oldLabels[i] ? { ...oldLabels[i], text: label.text } : label));
           setOrDelete(edge, key, placed);
         } else setOrDelete(edge, key, value);
       }
@@ -334,7 +334,7 @@ export function syncCanvasFromMermaid(data: AnyObj, source: string, options: Mer
     const stroke = want.stroke !== "normal" ? want.stroke
       : styled.style ? "dotted" : (styled.width ?? 2) >= 4 ? "thick" : "normal";
     if (stroke !== view.stroke) {
-      const line = { ...(edge.canvasflowLine ?? {}) };
+      const line: StrokeOptions = { ...(edge.canvasflowLine ?? {}) };
       if (stroke === "dotted") line.style = "dotted";
       else delete line.style;
       if (stroke === "thick" && (line.width ?? 2) < 4) line.width = 4;
@@ -348,7 +348,7 @@ export function syncCanvasFromMermaid(data: AnyObj, source: string, options: Mer
     keptEdges.push(edge);
   }
 
-  const newEdges: AnyObj[] = [];
+  const newEdges: LineData[] = [];
   for (const queue of waiting.values()) {
     for (const want of queue) {
       const sides = chartSides(chart, rects.get(want.from)!, rects.get(want.to)!);

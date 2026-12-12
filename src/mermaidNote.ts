@@ -13,7 +13,9 @@
  * in the block and a field in the canvas file (see mermaidBlocks.ts).
  */
 
-import { MarkdownView, Notice, Plugin, TFile, normalizePath, setIcon, setTooltip } from "obsidian";
+import { Editor, MarkdownView, Notice, Plugin, TFile, normalizePath, setIcon, setTooltip } from "obsidian";
+import { CanvasDoc, MermaidLink, parseCanvas } from "./canvasData";
+import { isCanvasView } from "./canvasInternals";
 import { clearCanvasFlowMarks } from "./cleanup";
 import { MermaidBlock, blockAtLine, findMermaidBlocks, newLinkId, writeBlock } from "./mermaidBlocks";
 import { canvasToMermaid, codecFor, parseMermaid } from "./mermaidDiagrams";
@@ -21,7 +23,15 @@ import { mermaidToCanvas } from "./mermaidImport";
 import { DiagramKind } from "./mermaidParse";
 import { syncCanvasFromMermaid } from "./mermaidSync";
 
-type AnyObj = any;
+/** A note's editor, with the CodeMirror view Obsidian keeps behind it (not published). */
+interface EditorWithCm extends Editor {
+  cm?: { posAtDOM?: (node: Node) => number };
+}
+
+/** The `line` and `message` of a thrown value, when it has them. */
+function errorInfo(err: unknown): { line?: unknown; message?: unknown } {
+  return typeof err === "object" && err !== null ? err : {};
+}
 
 /** Field in the canvas file: `{ id, note }`, the link id and the path of the note the chart lives in. */
 const LINK_KEY = "canvasflowMermaidLink";
@@ -112,7 +122,8 @@ export class MermaidNoteEditor {
         .map(leaf => leaf.view as MarkdownView)
         .find(v => v?.contentEl?.contains(block));
       const file = view?.file;
-      const cm = (view?.editor as AnyObj)?.cm;
+      const editor: EditorWithCm | undefined = view?.editor;
+      const cm = editor?.cm;
       if (!view || !file || typeof cm?.posAtDOM !== "function") {
         new Notice('Click inside the Mermaid code, then run "Edit Mermaid block as a canvas" from the command palette');
         return;
@@ -152,9 +163,10 @@ export class MermaidNoteEditor {
       let kind: DiagramKind;
       try {
         kind = parseMermaid(block.code).kind;
-      } catch (err: any) {
-        const where = typeof err?.line === "number" ? ` (line ${err.line} of the block)` : "";
-        new Notice(`${err?.message ?? "This Mermaid code couldn't be read"}${where}`, 8000);
+      } catch (err) {
+        const { line, message } = errorInfo(err);
+        const where = typeof line === "number" ? ` (line ${line} of the block)` : "";
+        new Notice(`${typeof message === "string" ? message : "This Mermaid code couldn't be read"}${where}`, 8000);
         return;
       }
 
@@ -166,12 +178,12 @@ export class MermaidNoteEditor {
         const data = this.readCanvas(await vault.read(canvasFile));
         if (data) {
           const result = syncCanvasFromMermaid(data, block.code);
-          const link = data[LINK_KEY] ?? {};
+          const link: Partial<MermaidLink> = data[LINK_KEY] ?? {};
           if (result.changed || link.note !== file.path) await this.writeCanvas(canvasFile, block.code, id, file.path);
         }
       } else {
         const chart = mermaidToCanvas(block.code, { x: 0, y: 0 });
-        const data = { nodes: chart.nodes, edges: chart.edges, [LINK_KEY]: { id, note: file.path } };
+        const data: CanvasDoc = { nodes: chart.nodes, edges: chart.edges, [LINK_KEY]: { id, note: file.path } };
         canvasFile = await vault.create(this.newCanvasPath(file, kind), JSON.stringify(data, null, "\t"));
         if (!block.linkId) {
           // Add the link line; the code itself stays as written until the canvas changes.
@@ -185,12 +197,15 @@ export class MermaidNoteEditor {
       this.notePaths.set(id, file.path);
       this.stopped.delete(id);
 
-      const open = workspace.getLeavesOfType("canvas").find(leaf => (leaf.view as AnyObj)?.file === canvasFile);
+      const open = workspace.getLeavesOfType("canvas").find(leaf => isCanvasView(leaf.view) && leaf.view.file === canvasFile);
       const leaf = open ?? workspace.getLeaf("split", "vertical");
       if (!open) await leaf.openFile(canvasFile);
       await workspace.revealLeaf(leaf);
       window.setTimeout(() => {
-        try { (leaf.view as AnyObj)?.canvas?.zoomToFit?.(); } catch { /* ignore */ }
+        try {
+          const view = leaf.view;
+          if (isCanvasView(view)) view.canvas?.zoomToFit?.();
+        } catch { /* ignore */ }
       }, 100);
       new Notice(`Editing the ${codecFor(kind).label} from "${file.basename}". Changes to the canvas are saved back to the note.`, 6000);
     } catch (err) {
@@ -208,13 +223,8 @@ export class MermaidNoteEditor {
     }
   }
 
-  private readCanvas(text: string): AnyObj | null {
-    try {
-      const data = JSON.parse(text || "{}");
-      return data && typeof data === "object" ? data : null;
-    } catch {
-      return null;
-    }
+  private readCanvas(text: string): CanvasDoc | null {
+    return parseCanvas(text || "{}");
   }
 
   /** The canvas file carrying this link id. */
@@ -342,7 +352,7 @@ export class MermaidNoteEditor {
       } catch {
         return current;
       }
-      const link = data[LINK_KEY] ?? {};
+      const link: Partial<MermaidLink> = data[LINK_KEY] ?? {};
       if (!result.changed && link.id === id && link.note === notePath) return current;
       return JSON.stringify({ ...result.data, [LINK_KEY]: { id, note: notePath } }, null, "\t");
     });

@@ -519,7 +519,7 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 /** Build an <svg> sized `width` x `height` (user units = pixels) for the shape. */
 export function buildShapeSvg(shape: ShapeDef, width: number, height: number, className: string, inset?: number, scale?: number, stroke?: number): SVGSVGElement {
   const geo = drawShape(shape, width, height, inset, scale, stroke);
-  const svg = document.createElementNS(SVG_NS, "svg");
+  const svg = activeDocument.createElementNS(SVG_NS, "svg");
   svg.setAttribute("class", className);
   svg.setAttribute("viewBox", `0 0 ${n(width)} ${n(height)}`);
   svg.setAttribute("aria-hidden", "true");
@@ -528,19 +528,19 @@ export function buildShapeSvg(shape: ShapeDef, width: number, height: number, cl
   // (the theme's embed background, or a tint for colored cards). The base path
   // is the box; the outline's own fill is the text area.
   if (!geo.open) {
-    const base = document.createElementNS(SVG_NS, "path");
+    const base = activeDocument.createElementNS(SVG_NS, "path");
     base.setAttribute("class", "canvasflow-shape-base");
     base.setAttribute("d", geo.outline);
     svg.appendChild(base);
   }
 
-  const outline = document.createElementNS(SVG_NS, "path");
+  const outline = activeDocument.createElementNS(SVG_NS, "path");
   outline.setAttribute("class", geo.open ? "canvasflow-shape-outline is-open" : "canvasflow-shape-outline");
   outline.setAttribute("d", geo.outline);
   svg.appendChild(outline);
 
   if (geo.lines) {
-    const lines = document.createElementNS(SVG_NS, "path");
+    const lines = activeDocument.createElementNS(SVG_NS, "path");
     lines.setAttribute("class", "canvasflow-shape-lines");
     lines.setAttribute("d", geo.lines);
     svg.appendChild(lines);

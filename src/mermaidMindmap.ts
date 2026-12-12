@@ -10,12 +10,11 @@
  * out of the code. Icons (`::icon(...)`) are kept on their card and written back.
  */
 
+import { CanvasDoc, CardData, LineData } from "./canvasData";
 import {
   ExportedEdge, MermaidExportOptions, MermaidExportResult, byPosition, exportedText, prepareExport, quote,
 } from "./mermaidExport";
 import { FlowEdge, FlowNode, Flowchart, ID, MermaidParseError, cleanText, codeLines } from "./mermaidParse";
-
-type AnyObj = any;
 
 /** Marks the card at the middle of a mindmap. */
 export const ROOT_KEY = "canvasflowMindmapRoot";
@@ -197,7 +196,7 @@ export function layoutMindmap(chart: Flowchart, sizes: Map<string, { width: numb
 // --- Canvas to Mermaid ---
 
 /** The card a canvas mindmap grows from: the marked root, else the card with the most lines. */
-function findRoot(cards: AnyObj[], edges: AnyObj[]): AnyObj | null {
+function findRoot(cards: CardData[], edges: LineData[]): CardData | null {
   const marked = cards.find(n => n[ROOT_KEY] === true);
   if (marked) return marked;
   const degree = new Map<string, number>();
@@ -205,7 +204,7 @@ function findRoot(cards: AnyObj[], edges: AnyObj[]): AnyObj | null {
     degree.set(e.fromNode, (degree.get(e.fromNode) ?? 0) + 1);
     degree.set(e.toNode, (degree.get(e.toNode) ?? 0) + 1);
   }
-  let best: AnyObj | null = null;
+  let best: CardData | null = null;
   for (const card of cards) {
     if (!best || (degree.get(card.id) ?? 0) > (degree.get(best.id) ?? 0)) best = card;
   }
@@ -213,13 +212,13 @@ function findRoot(cards: AnyObj[], edges: AnyObj[]): AnyObj | null {
 }
 
 /** True when an idea can be written as its bare text and read back the same, with the same name. */
-function writesBare(node: AnyObj, name: string, text: string): boolean {
+function writesBare(node: CardData, name: string, text: string): boolean {
   if (node.type !== "text" || node.canvasflowShape) return false;
   if (!text || text.includes("\n") || /[[\](){}<>#&"`]|^::/.test(text) || text.trim() !== text) return false;
   return nameFromText(text) === name;
 }
 
-export function mindmapToMermaid(data: AnyObj, options: MermaidExportOptions = {}): MermaidExportResult {
+export function mindmapToMermaid(data: CanvasDoc | null | undefined, options: MermaidExportOptions = {}): MermaidExportResult {
   const input = prepareExport(data, options, MINDMAP_RESERVED);
   const cards = input.nodes.filter(n => n.type !== "group");
   const cardIds = new Set(cards.map(n => n.id));
@@ -237,7 +236,7 @@ export function mindmapToMermaid(data: AnyObj, options: MermaidExportOptions = {
   for (const e of edges) { link(e.fromNode, e.toNode); link(e.toNode, e.fromNode); }
 
   // Branches are written right side first, top to bottom, then left side, so they come back on the same side.
-  const order = (parent: AnyObj, ids: string[]): AnyObj[] => {
+  const order = (parent: CardData, ids: string[]): CardData[] => {
     const middle = parent.x + parent.width / 2;
     const all = ids.map(id => input.nodesById.get(id)!).filter(Boolean);
     const right = all.filter(n => n.x + n.width / 2 >= middle).sort(byPosition);
@@ -247,13 +246,13 @@ export function mindmapToMermaid(data: AnyObj, options: MermaidExportOptions = {
 
   const seen = new Set<string>([root.id]);
   let branches = 0;
-  const write = (node: AnyObj, depth: number) => {
+  const write = (node: CardData, depth: number) => {
     const pad = "  ".repeat(depth);
     const name = input.ids.get(node.id)!;
     const text = exportedText(node);
     if (writesBare(node, name, text)) lines.push(pad + text);
     else {
-      const [open, close] = SHAPE_BRACKETS.get(node.canvasflowShape) ?? ["[", "]"];
+      const [open, close] = (node.canvasflowShape && SHAPE_BRACKETS.get(node.canvasflowShape)) || ["[", "]"];
       lines.push(`${pad}${name}${open}${quote(text)}${close}`);
     }
     if (typeof node[ICON_KEY] === "string" && node[ICON_KEY]) lines.push(`${pad}  ::icon(${node[ICON_KEY]})`);
@@ -278,12 +277,13 @@ export function mindmapToMermaid(data: AnyObj, options: MermaidExportOptions = {
 
 // --- How the canvas reads back, for applying edited code ---
 
-export function mindmapCardShape(node: AnyObj): string | undefined {
-  return SHAPE_BRACKETS.has(node.canvasflowShape) ? node.canvasflowShape : "rectangle";
+export function mindmapCardShape(node: CardData): string | undefined {
+  const shape = node.canvasflowShape;
+  return shape && SHAPE_BRACKETS.has(shape) ? shape : "rectangle";
 }
 
 /** A branch as the code sees it: no arrows, no labels, no styles. */
-export function mindmapEdgeView(edge: AnyObj): ExportedEdge {
+export function mindmapEdgeView(edge: LineData): ExportedEdge {
   return {
     from: edge.fromNode, to: edge.toNode, flipped: false,
     startArrow: false, endArrow: false, stroke: "normal", label: "",

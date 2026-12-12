@@ -8,17 +8,16 @@
  */
 
 import * as dagre from "@dagrejs/dagre";
+import { CardData, LineData, StrokeOptions } from "./canvasData";
 import { codecFor, parseMermaid } from "./mermaidDiagrams";
 import { DIAGRAM_KEY, MERMAID_ID_KEY, PRESET_COLORS, isValidMermaidId } from "./mermaidExport";
 import { layoutMindmap } from "./mermaidMindmap";
 import { DiagramKind, FlowDirection, FlowEdge, FlowNode, Flowchart } from "./mermaidParse";
 
-type AnyObj = any;
-
 export interface MermaidImportResult {
   /** Canvas data: groups first, then cards, and the lines between them. */
-  nodes: AnyObj[];
-  edges: AnyObj[];
+  nodes: CardData[];
+  edges: LineData[];
   cardCount: number;
   groupCount: number;
   kind: DiagramKind;
@@ -30,9 +29,9 @@ export function canvasShapeOf(node: FlowNode): string | null {
 }
 
 /** A card for a node from the code, at `rect`. */
-export function cardFor(node: FlowNode, rect: Rect, kind: DiagramKind): AnyObj {
+export function cardFor(node: FlowNode, rect: Rect, kind: DiagramKind): CardData {
   const shape = canvasShapeOf(node);
-  const card: AnyObj = { id: newId(), type: "text", text: node.text, ...rect };
+  const card: CardData = { id: newId(), type: "text", text: node.text, ...rect };
   if (shape) card.canvasflowShape = shape;
   // Keep the name from the code (the A in A[Text]), so the card goes by it in the Mermaid panel.
   if (isValidMermaidId(node.id, codecFor(kind).reserved)) card[MERMAID_ID_KEY] = node.id;
@@ -51,15 +50,15 @@ export function cardSize(node: FlowNode): { width: number; height: number } {
 }
 
 /** A line for a line from the code, between two cards. */
-export function lineFor(edge: FlowEdge, fromId: string, toId: string, sides: [Side, Side]): AnyObj {
-  const line: AnyObj = { id: newId(), fromNode: fromId, fromSide: sides[0], toNode: toId, toSide: sides[1] };
+export function lineFor(edge: FlowEdge, fromId: string, toId: string, sides: [Side, Side]): LineData {
+  const line: LineData = { id: newId(), fromNode: fromId, fromSide: sides[0], toNode: toId, toSide: sides[1] };
   // A canvas line has an arrow at the end and none at the start unless told otherwise.
   if (edge.startArrow) line.fromEnd = "arrow";
   if (!edge.endArrow) line.toEnd = "none";
   if (edge.label) line.label = edge.label;
   const color = canvasColor(edge.styles);
   if (color) line.color = color;
-  const style: AnyObj = strokeOptions(edge.styles, 2) ?? {};
+  const style: StrokeOptions = strokeOptions(edge.styles, 2) ?? {};
   if (edge.stroke === "dotted" && !style.style) style.style = "dotted";
   if (edge.stroke === "thick" && !style.width) style.width = 4;
   if (Object.keys(style).length) line.canvasflowLine = style;
@@ -179,8 +178,8 @@ export function canvasColor(styles: Record<string, string>): string | undefined 
 }
 
 /** `stroke-width` and `stroke-dasharray` as a CanvasFlow outline or line style. */
-export function strokeOptions(styles: Record<string, string>, defaultWidth: number): AnyObj | undefined {
-  const out: AnyObj = {};
+export function strokeOptions(styles: Record<string, string>, defaultWidth: number): StrokeOptions | undefined {
+  const out: StrokeOptions = {};
   const width = parseFloat(styles["stroke-width"] ?? "");
   if (Number.isFinite(width) && width > 0) {
     // CanvasFlow's four thicknesses.
@@ -409,9 +408,9 @@ export function mermaidToCanvas(source: string, center = { x: 0, y: 0 }): Mermai
     return depth;
   };
   const reserved = codecFor(chart.kind).reserved;
-  const nodes: AnyObj[] = [];
+  const nodes: CardData[] = [];
   for (const sub of [...chart.subgraphs].sort((a, b) => depthOf(a) - depthOf(b))) {
-    const group: AnyObj = { id: canvasIds.get(sub.id), type: "group", ...rects.get(sub.id)! };
+    const group: CardData = { id: canvasIds.get(sub.id)!, type: "group", ...rects.get(sub.id)! };
     if (isValidMermaidId(sub.id, reserved)) group[MERMAID_ID_KEY] = sub.id;
     group[DIAGRAM_KEY] = chart.kind;
     if (sub.title.trim()) group.label = sub.title;
@@ -422,10 +421,10 @@ export function mermaidToCanvas(source: string, center = { x: 0, y: 0 }): Mermai
   for (const node of chart.nodes) {
     const rect = rects.get(node.id);
     if (!rect) continue;
-    nodes.push({ ...cardFor(node, rect, chart.kind), id: canvasIds.get(node.id) });
+    nodes.push({ ...cardFor(node, rect, chart.kind), id: canvasIds.get(node.id)! });
   }
 
-  const edges: AnyObj[] = [];
+  const edges: LineData[] = [];
   for (const edge of chart.edges) {
     const from = rects.get(edge.from), to = rects.get(edge.to);
     if (!from || !to) continue;

@@ -4,6 +4,8 @@ import { canvasToMermaid, codecFor, diagramKindOf } from "./src/mermaidDiagrams"
 import { mermaidToCanvas } from "./src/mermaidImport";
 import { MermaidNoteEditor } from "./src/mermaidNote";
 import { MERMAID_VIEW_TYPE, MermaidPanel } from "./src/mermaidPanel";
+import type { CanvasDoc, CardData } from "./src/canvasData";
+import type { BBox, Canvas, CanvasItem, CanvasNode, CanvasView } from "./src/canvasInternals";
 
 interface CanvasFlowSettings {
   enabledByDefault: boolean;
@@ -31,8 +33,6 @@ const DEFAULT_SETTINGS: CanvasFlowSettings = {
 
 const LABELS_ZOOM_CLASS = "canvasflow-labels-zoom";
 
-type CanvasView = any;
-type CanvasObject = any;
 type Viewport = { x: number; y: number; zoom: number };
 
 /** Never zoom past 200% when focusing, so small cards don't blow up. */
@@ -64,7 +64,7 @@ export default class CanvasFlowPlugin extends Plugin {
     this.cardTools = new CardTools(
       this,
       () => this.settings.showCardFormatting,
-      (canvas, asCodeBlock) => void this.copyAsMermaid(asCodeBlock, canvas),
+      (canvas: Canvas, asCodeBlock) => void this.copyAsMermaid(asCodeBlock, canvas),
       () => void this.openMermaidPanel(),
     );
     this.cardTools.load();
@@ -144,12 +144,13 @@ export default class CanvasFlowPlugin extends Plugin {
 
   async loadSettings() {
     // Only keep current settings, so options removed in later versions drop out of data.json.
-    const saved = (await this.loadData()) ?? {};
-    const settings: any = { ...DEFAULT_SETTINGS };
-    for (const key of Object.keys(DEFAULT_SETTINGS)) {
+    const loaded: unknown = await this.loadData();
+    const saved = (loaded && typeof loaded === "object" ? loaded : {}) as Record<string, unknown>;
+    const settings: Record<keyof CanvasFlowSettings, unknown> = { ...DEFAULT_SETTINGS };
+    for (const key of Object.keys(DEFAULT_SETTINGS) as (keyof CanvasFlowSettings)[]) {
       if (key in saved) settings[key] = saved[key];
     }
-    this.settings = settings;
+    this.settings = settings as CanvasFlowSettings;
   }
 
   async saveSettings() {
@@ -184,7 +185,7 @@ export default class CanvasFlowPlugin extends Plugin {
   }
 
   private getActiveCanvasView(): CanvasView | null {
-    const activeView = this.app.workspace.getActiveViewOfType(ItemView) as any;
+    const activeView = this.app.workspace.getActiveViewOfType(ItemView);
 
     if (activeView?.getViewType?.() === "canvas") return activeView;
     return null;
@@ -196,10 +197,10 @@ export default class CanvasFlowPlugin extends Plugin {
    */
   private isCanvasShowing(): boolean {
     const leaf = this.app.workspace.getMostRecentLeaf();
-    return (leaf?.view as any)?.getViewType?.() === "canvas";
+    return leaf?.view?.getViewType?.() === "canvas";
   }
 
-  private getCanvasObject(): CanvasObject | null {
+  private getCanvasObject(): Canvas | null {
     const view = this.getActiveCanvasView();
     return view?.canvas ?? null;
   }
@@ -297,7 +298,7 @@ export default class CanvasFlowPlugin extends Plugin {
    * For moves at a similar zoom (card to card), the camera pulls back a little
    * in the middle so you can see where it's going.
    */
-  private moveViewport(canvas: CanvasObject, to: Viewport) {
+  private moveViewport(canvas: Canvas, to: Viewport) {
     this.cancelPan();
 
     const from = this.getCurrentViewport();
@@ -326,7 +327,8 @@ export default class CanvasFlowPlugin extends Plugin {
     const step = (now: number) => {
       const t = Math.max(0, Math.min(1, (now - startedAt) / GLIDE_DURATION_MS));
       const k = easeInOutCubic(t);
-      canvas.setViewport(
+      // Checked above; `?.` because the check doesn't carry into this callback.
+      canvas.setViewport?.(
         from.x + (to.x - from.x) * k,
         from.y + (to.y - from.y) * k,
         from.zoom + (to.zoom - from.zoom) * k - pullBack * Math.sin(Math.PI * t),
@@ -354,9 +356,9 @@ export default class CanvasFlowPlugin extends Plugin {
    * The view that fits every card, worked out the same way as Obsidian's
    * "Zoom to fit" (10% margin, never past 100%), so we can glide there.
    */
-  private getFitViewport(canvas: CanvasObject): Viewport | null {
+  private getFitViewport(canvas: Canvas): Viewport | null {
     const rect = canvas.canvasRect ?? canvas.wrapperEl?.getBoundingClientRect?.();
-    const nodes: any[] = canvas.nodes ? Array.from(canvas.nodes.values()) : [];
+    const nodes: CanvasNode[] = canvas.nodes ? Array.from(canvas.nodes.values()) : [];
     if (!rect?.width || !rect?.height || nodes.length === 0) return null;
 
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -396,7 +398,7 @@ export default class CanvasFlowPlugin extends Plugin {
 
   private focusSelectedCanvasCard() {
     const canvas = this.getCanvasObject();
-    const selected = canvas?.selection ? Array.from(canvas.selection as Set<any>).find((item: any) => item?.nodeEl) : null;
+    const selected = canvas?.selection ? Array.from(canvas.selection).find(isCard) : null;
 
     if (!canvas || !selected) {
       new Notice("Select a Canvas card first");
@@ -410,7 +412,7 @@ export default class CanvasFlowPlugin extends Plugin {
    * Zoom so the card fills `focusSize`% of the screen (capped at 200% zoom for
    * small cards) and center it, regardless of the current zoom level.
    */
-  private focusNode(canvas: CanvasObject, node: any) {
+  private focusNode(canvas: Canvas, node: CanvasNode) {
     const bbox = this.getNodeBBox(node);
     const rect = canvas.canvasRect ?? canvas.wrapperEl?.getBoundingClientRect?.();
     if (!bbox || !rect || !rect.width || !rect.height) return;
@@ -434,20 +436,20 @@ export default class CanvasFlowPlugin extends Plugin {
     this.updateStatusPill();
   }
 
-  private getNodeBBox(node: any): { minX: number; minY: number; maxX: number; maxY: number } | null {
+  private getNodeBBox(node: CanvasNode): BBox | null {
     try {
       const bbox = node.getBBox?.();
       if (bbox && [bbox.minX, bbox.minY, bbox.maxX, bbox.maxY].every((v: unknown) => typeof v === "number")) return bbox;
     } catch { /* ignore */ }
 
-    const { x, y, width, height } = node ?? {};
-    if ([x, y, width, height].every((v: unknown) => typeof v === "number")) {
+    const x = node?.x, y = node?.y, width = node?.width, height = node?.height;
+    if (typeof x === "number" && typeof y === "number" && typeof width === "number" && typeof height === "number") {
       return { minX: x, minY: y, maxX: x + width, maxY: y + height };
     }
     return null;
   }
 
-  private findNodeForElement(canvas: CanvasObject, nodeEl: HTMLElement): any | null {
+  private findNodeForElement(canvas: Canvas, nodeEl: HTMLElement): CanvasNode | null {
     if (!(canvas.nodes instanceof Map)) return null;
     for (const node of canvas.nodes.values()) {
       if (node?.nodeEl === nodeEl) return node;
@@ -516,8 +518,8 @@ export default class CanvasFlowPlugin extends Plugin {
    * Copy the canvas as Mermaid code. With cards selected, only those
    * cards and the lines between them are copied.
    */
-  private async copyAsMermaid(asCodeBlock: boolean, canvas: CanvasObject | null = this.getCanvasObject()) {
-    let data: any = null;
+  private async copyAsMermaid(asCodeBlock: boolean, canvas: Canvas | null = this.getCanvasObject()) {
+    let data: CanvasDoc | null | undefined = null;
     try { data = canvas?.getData?.(); } catch { /* ignore */ }
     if (!canvas || !data) {
       new Notice("Open a Canvas first");
@@ -525,7 +527,7 @@ export default class CanvasFlowPlugin extends Plugin {
     }
 
     const selected = new Set<string>();
-    for (const item of Array.from((canvas.selection ?? []) as Set<any>)) {
+    for (const item of Array.from(canvas.selection ?? [])) {
       if (item?.nodeEl && typeof item.id === "string") selected.add(item.id);
     }
 
@@ -585,12 +587,12 @@ export default class CanvasFlowPlugin extends Plugin {
    * It goes in the middle of the view, or beside the existing cards when it
    * would land on top of them. Throws when the code can't be read.
    */
-  private addMermaidToCanvas(canvas: CanvasObject, code: string) {
+  private addMermaidToCanvas(canvas: Canvas, code: string) {
     const center = canvas.posCenter?.() ?? { x: 0, y: 0 };
     const result = mermaidToCanvas(code, center);
     if (result.nodes.length === 0) throw new Error(`The ${codecFor(result.kind).label} has nothing in it`);
 
-    const box = (items: any[]) => {
+    const box = (items: CardData[]) => {
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
       for (const item of items) {
         minX = Math.min(minX, item.x); minY = Math.min(minY, item.y);
@@ -598,7 +600,7 @@ export default class CanvasFlowPlugin extends Plugin {
       }
       return { minX, minY, maxX, maxY };
     };
-    const existing: any[] = (canvas.getData?.()?.nodes ?? []).filter((n: any) => typeof n?.x === "number");
+    const existing: CardData[] = (canvas.getData?.()?.nodes ?? []).filter(n => typeof n?.x === "number");
     const added = box(result.nodes);
     const overlaps = existing.some(n =>
       n.x < added.maxX && n.x + n.width > added.minX && n.y < added.maxY && n.y + n.height > added.minY);
@@ -609,19 +611,30 @@ export default class CanvasFlowPlugin extends Plugin {
       for (const node of result.nodes) { node.x += dx; node.y += dy; }
     }
 
-    const created = canvas.importData({ nodes: result.nodes, edges: result.edges }, false);
+    // openMermaidImport checked importData; `?.` because the check doesn't carry over.
+    const created = canvas.importData?.({ nodes: result.nodes, edges: result.edges }, false);
     try {
       canvas.deselectAll?.();
-      created?.forEach?.((node: any) => canvas.select?.(node));
+      created?.forEach?.(node => canvas.select?.(node));
       canvas.zoomToSelection?.();
     } catch { /* ignore */ }
     try { canvas.requestSave?.(); } catch { /* ignore */ }
-    try { canvas.pushHistory?.(canvas.getData()); } catch { /* ignore */ }
+    try { if (canvas.getData) canvas.pushHistory?.(canvas.getData()); } catch { /* ignore */ }
 
     const cards = `${result.cardCount} ${result.cardCount === 1 ? "card" : "cards"}`;
     const lines = `${result.edges.length} ${result.edges.length === 1 ? "line" : "lines"}`;
     new Notice(`Added Mermaid ${codecFor(result.kind).label} (${cards}, ${lines})`);
   }
+}
+
+/** True if the selected item is a card (it has an element), not a line. */
+function isCard(item: CanvasItem | null | undefined): item is CanvasNode {
+  return !!item?.nodeEl;
+}
+
+/** A field of a thrown value, if it's an object that has one. */
+function errorField(err: unknown, key: string): unknown {
+  return typeof err === "object" && err !== null && key in err ? (err as Record<string, unknown>)[key] : undefined;
 }
 
 /** A box to paste or type Mermaid code into. Stays open, showing what's wrong, when the code can't be read. */
@@ -651,9 +664,11 @@ class MermaidImportModal extends Modal {
       errorEl.setText("");
       try {
         this.onSubmit(input.value);
-      } catch (err: any) {
-        const where = typeof err?.line === "number" ? `Line ${err.line}: ` : "";
-        errorEl.setText(where + (err?.message ?? "This Mermaid code couldn't be read"));
+      } catch (err) {
+        const line = errorField(err, "line");
+        const message = errorField(err, "message");
+        const where = typeof line === "number" ? `Line ${line}: ` : "";
+        errorEl.setText(where + (typeof message === "string" ? message : "This Mermaid code couldn't be read"));
         return;
       }
       this.close();

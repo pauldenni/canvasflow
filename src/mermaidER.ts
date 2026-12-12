@@ -10,11 +10,10 @@
  * no groups, so colours and groups stay on the canvas only.
  */
 
+import { CanvasDoc, CardData, LineData, cardsOf } from "./canvasData";
 import { endLabels, nameFromTitle, readEndLabels, readTitledCard, writeTitledCard } from "./mermaidCards";
 import { ExportedEdge, MermaidExportOptions, MermaidExportResult, plainLabel, prepareExport } from "./mermaidExport";
 import { FlowDirection, FlowEdge, FlowNode, Flowchart, MermaidParseError, cleanText, statements } from "./mermaidParse";
-
-type AnyObj = any;
 
 export const ER_RESERVED = /^(erDiagram|direction|style|classDef|class)$/i;
 
@@ -143,8 +142,8 @@ export function parseERDiagram(source: string): Flowchart {
 // --- Canvas to Mermaid ---
 
 /** Entities go by their card's title when it makes a good name, so renaming a card renames the entity. */
-export function adjustTitledNames(data: AnyObj, names: Map<string, string>, reserved: RegExp) {
-  const cards = (Array.isArray(data?.nodes) ? data.nodes : []).filter((n: AnyObj) => n?.id && n.type === "text");
+export function adjustTitledNames(data: CanvasDoc | null | undefined, names: Map<string, string>, reserved: RegExp) {
+  const cards = cardsOf(data).filter(n => n.id && n.type === "text");
   const taken = new Set<string>();
   const wanted = new Map<string, string>();
   for (const card of cards) {
@@ -167,13 +166,13 @@ export function adjustTitledNames(data: AnyObj, names: Map<string, string>, rese
   for (const [id, name] of wanted) names.set(id, name);
 }
 
-function erNames(data: AnyObj, options: MermaidExportOptions): Map<string, string> {
+function erNames(data: CanvasDoc | null | undefined, options: MermaidExportOptions): Map<string, string> {
   const names = prepareExport(data, options, ER_RESERVED).ids;
   adjustTitledNames(data, names, ER_RESERVED);
   return names;
 }
 
-export function erToMermaid(data: AnyObj, options: MermaidExportOptions = {}): MermaidExportResult {
+export function erToMermaid(data: CanvasDoc | null | undefined, options: MermaidExportOptions = {}): MermaidExportResult {
   const input = prepareExport(data, options, ER_RESERVED);
   const ids = erNames(data, options);
   const cards = input.nodes.filter(n => n.type !== "group");
@@ -203,12 +202,12 @@ export function erToMermaid(data: AnyObj, options: MermaidExportOptions = {}): M
 
 // --- How the canvas reads back, for applying edited code ---
 
-export function erCardText(node: AnyObj, name: string | undefined): string {
+export function erCardText(node: CardData, name: string | undefined): string {
   const attrs = node.type === "text" ? readTitledCard(node.text ?? "").lines : [];
   return entityText(name ?? "", attrs);
 }
 
-export function erEdgeView(edge: AnyObj): ExportedEdge {
+export function erEdgeView(edge: LineData): ExportedEdge {
   const [fromText, toText] = readEndLabels(edge);
   const style = edge.canvasflowLine?.style;
   return {

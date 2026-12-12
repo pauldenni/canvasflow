@@ -4,6 +4,8 @@ import {
 } from "./elbowRoute";
 import { POINTED_SIDES, SHAPE_KEY } from "./shapeGeometry";
 import { LABEL_POS_KEY, LineLabels } from "./lineLabels";
+import type { CanvasDoc, LineData } from "./canvasData";
+import type { Canvas, CanvasEdge, CanvasNode } from "./canvasInternals";
 
 /**
  * Extra options for the lines (edges) between cards:
@@ -84,7 +86,7 @@ const FLAT_SHAPES = new Set(["rectangle", "process"]);
 const ROUNDED_BAND = 0.3;
 
 interface SpreadEnd {
-  node: AnyObj;
+  node: CanvasNode | undefined;
   side: Side;
   slot: SideSlot;
   /** Whether other lines share this side. */
@@ -107,15 +109,37 @@ interface Bend {
   store: (value: number) => { at: number } | { out: number };
 }
 
+/** Where a line's two ends were spread along their sides. */
+interface SpreadEnds {
+  from: SpreadEnd | null;
+  to: SpreadEnd | null;
+}
 
-type AnyObj = any;
-type PatchProto = (proto: AnyObj, method: string, wrap: (orig: (...a: any[]) => any) => (...a: any[]) => any) => void;
+/** A line, with what LineTools remembers about it under its own symbols. */
+interface LineEdge extends CanvasEdge {
+  labelElement?: CanvasEdge["labelElement"] & { render?(): void };
+  [SPREAD]?: SpreadEnds;
+  [LABEL_BOX]?: Box | null;
+  [BEND_HANDLE]?: BendHandleEl;
+}
+
+/** The grab strip over an elbow line's middle stretch, with the bend it moves. */
+interface BendHandleEl extends SVGPathElement {
+  canvasflowBend?: { bend: Bend; value: number };
+}
+
+/** Swaps a prototype's method for `wrap(orig)` (and puts it back on unload). */
+type PatchProto = (
+  proto: object,
+  method: string,
+  wrap: (orig: (this: unknown, ...args: unknown[]) => unknown) => (this: never, ...args: never[]) => unknown,
+) => void;
 
 export class LineTools {
   private labels: LineLabels;
   private bendHandles = new Set<SVGPathElement>();
   /** Edges being redrawn right now, so redrawing their neighbours doesn't come back round to them. */
-  private busy = new Set<AnyObj>();
+  private busy = new Set<LineEdge>();
 
   constructor(private patchProto: PatchProto, private register: (cb: () => void) => void) {
     registerIcons();
@@ -127,65 +151,75 @@ export class LineTools {
   }
 
   /** Hook a canvas: edges added later (drawn, pasted, undo) and the bottom-bar button. */
-  patchCanvas(canvas: AnyObj) {
-    const self = this;
-    this.patchProto(Object.getPrototypeOf(canvas), "addEdge", orig => function (this: AnyObj, edge: AnyObj, ...rest: any[]) {
-      const result = orig.call(this, edge, ...rest);
-      self.watchEdge(edge);
-      return result;
+  patchCanvas(canvas: Canvas) {
+    const proto = Object.getPrototypeOf(canvas) as object;
+    this.patchProto(proto, "addEdge", orig => {
+      const watch = (edge: LineEdge | undefined) => this.watchEdge(edge);
+      return function (this: Canvas, edge: LineEdge | undefined, ...rest: unknown[]) {
+        const result: unknown = orig.call(this, edge, ...rest);
+        watch(edge);
+        return result;
+      };
     });
     // Lines left behind on a side close up the gap.
-    this.patchProto(Object.getPrototypeOf(canvas), "removeEdge", orig => function (this: AnyObj, edge: AnyObj, ...rest: any[]) {
-      const result = orig.call(this, edge, ...rest);
-      try {
-        if (self.getPath(this) === "elbow") {
-          self.redraw([...self.edgesOf(this, edge?.from?.node), ...self.edgesOf(this, edge?.to?.node)].filter(e => e !== edge));
+    this.patchProto(proto, "removeEdge", orig => {
+      const closeUp = (canvas: Canvas, edge: LineEdge | undefined) => {
+        if (this.getPath(canvas) === "elbow") {
+          this.redraw([...this.edgesOf(canvas, edge?.from?.node), ...this.edgesOf(canvas, edge?.to?.node)].filter(e => e !== edge));
         }
-      } catch { /* ignore */ }
-      return result;
+      };
+      return function (this: Canvas, edge: LineEdge | undefined, ...rest: unknown[]) {
+        const result: unknown = orig.call(this, edge, ...rest);
+        try { closeUp(this, edge); } catch { /* ignore */ }
+        return result;
+      };
     });
     this.applyAll(canvas);
     this.addPathButton(canvas);
   }
 
-  applyAll(canvas: AnyObj) {
+  applyAll(canvas: Canvas | undefined) {
     for (const edge of this.getEdges(canvas)) this.watchEdge(edge);
   }
 
   // ---------- data ----------
 
-  isEdge(item: AnyObj): boolean {
-    return !!item?.path?.display && !!item?.from?.node && !!item?.to?.node;
+  isEdge(item: unknown): item is LineEdge {
+    if (!item || typeof item !== "object") return false;
+    const edge = item as CanvasEdge;
+    return !!edge.path?.display && !!edge.from?.node && !!edge.to?.node;
   }
 
-  private getEdges(canvas: AnyObj): AnyObj[] {
+  private getEdges(canvas: Canvas | undefined): LineEdge[] {
     return canvas?.edges instanceof Map ? Array.from(canvas.edges.values()) : [];
   }
 
-  private getOptions(edge: AnyObj): LineOptions {
+  private getOptions(edge: LineEdge): LineOptions {
     try { return { ...(edge.getData?.()?.[LINE_KEY] ?? {}) }; } catch { return {}; }
   }
 
-  private setOptions(edge: AnyObj, options: LineOptions) {
+  private setOptions(edge: LineEdge, options: LineOptions) {
     const clean: LineOptions = {};
     if (options.style) clean.style = options.style;
     if (options.width && options.width !== DEFAULT_WIDTH) clean.width = options.width;
 
-    const next = { ...edge.getData() };
+    // Obsidian's lines always have getData and setData; without them there's nothing to change.
+    if (!edge.getData || !edge.setData) return;
+    const next: LineData = { ...edge.getData() };
     if (Object.keys(clean).length) next[LINE_KEY] = clean;
     else delete next[LINE_KEY];
     edge.setData(next);
     this.applyStyle(edge);
   }
 
-  private getPath(canvas: AnyObj): LinePath {
+  private getPath(canvas: Canvas | undefined): LinePath {
     const value = canvas?.data?.[PATH_KEY];
     return value === "straight" || value === "elbow" ? value : "curved";
   }
 
-  private setPath(canvas: AnyObj, path: LinePath) {
+  private setPath(canvas: Canvas | undefined, path: LinePath) {
     if (!canvas || this.getPath(canvas) === path) return;
-    const data = { ...(canvas.data ?? {}) };
+    const data: CanvasDoc = { ...(canvas.data ?? {}) };
     if (path === "curved") delete data[PATH_KEY];
     else data[PATH_KEY] = path;
     canvas.data = data;
@@ -194,43 +228,52 @@ export class LineTools {
       try { edge.render?.(); } catch { /* ignore */ }
     }
     this.updatePathButton(canvas);
-    try { canvas.pushHistory?.(canvas.getData()); } catch { /* ignore */ }
+    pushHistory(canvas);
     try { canvas.requestSave?.(); } catch { /* ignore */ }
   }
 
   // ---------- rendering ----------
 
-  private watchEdge(edge: AnyObj) {
+  private watchEdge(edge: LineEdge | undefined) {
     if (!edge) return;
-    const self = this;
-    const proto = Object.getPrototypeOf(edge);
+    const proto = Object.getPrototypeOf(edge) as object;
 
     // render() runs on data changes (color, ends, our options) and calls updatePath().
-    this.patchProto(proto, "render", orig => function (this: AnyObj, ...args: any[]) {
-      const result = orig.apply(this, args);
-      try { self.applyStyle(this); } catch { /* ignore */ }
-      try { self.updatePathButton(this.canvas); } catch { /* ignore */ }
-      try { self.labels.sync(this); } catch (err) { console.error("[CanvasFlow] line labels", err); }
-      return result;
+    this.patchProto(proto, "render", orig => {
+      const afterRender = (edge: LineEdge) => {
+        try { this.applyStyle(edge); } catch { /* ignore */ }
+        try { this.updatePathButton(edge.canvas); } catch { /* ignore */ }
+        try { this.labels.sync(edge); } catch (err) { console.error("[CanvasFlow] line labels", err); }
+      };
+      return function (this: LineEdge, ...args: unknown[]) {
+        const result: unknown = orig.apply(this, args);
+        afterRender(this);
+        return result;
+      };
     });
 
     // updatePath() runs on every card move; redraw the line as straight or elbow.
-    this.patchProto(proto, "updatePath", orig => function (this: AnyObj, ...args: any[]) {
-      const result = orig.apply(this, args);
-      if (self.busy.has(this)) return result;
-      self.busy.add(this);
-      try {
-        try { self.reroute(this); } catch (err) { console.error("[CanvasFlow] line path", err); }
-        try { self.labels.layout(this); } catch { /* ignore */ }
-      } finally {
-        self.busy.delete(this);
-      }
-      const after = self.pending.get(this);
-      self.pending.delete(this);
-      for (const fn of after ?? []) {
-        try { fn(); } catch (err) { console.error("[CanvasFlow] line path", err); }
-      }
-      return result;
+    this.patchProto(proto, "updatePath", orig => {
+      const afterUpdate = (edge: LineEdge) => {
+        if (this.busy.has(edge)) return;
+        this.busy.add(edge);
+        try {
+          try { this.reroute(edge); } catch (err) { console.error("[CanvasFlow] line path", err); }
+          try { this.labels.layout(edge); } catch { /* ignore */ }
+        } finally {
+          this.busy.delete(edge);
+        }
+        const after = this.pending.get(edge);
+        this.pending.delete(edge);
+        for (const fn of after ?? []) {
+          try { fn(); } catch (err) { console.error("[CanvasFlow] line path", err); }
+        }
+      };
+      return function (this: LineEdge, ...args: unknown[]) {
+        const result: unknown = orig.apply(this, args);
+        afterUpdate(this);
+        return result;
+      };
     });
 
     this.applyStyle(edge);
@@ -239,10 +282,10 @@ export class LineTools {
   }
 
   /** Mirror the line's options onto its SVG groups for styles.css. */
-  private applyStyle(edge: AnyObj) {
+  private applyStyle(edge: LineEdge) {
     const options = this.getOptions(edge);
     const width = options.width && options.width !== DEFAULT_WIDTH ? options.width : null;
-    for (const el of [edge.lineGroupEl, edge.lineEndGroupEl] as Array<SVGElement | undefined>) {
+    for (const el of [edge.lineGroupEl, edge.lineEndGroupEl]) {
       if (!el) continue;
       if (options.style) el.setAttribute("data-canvasflow-line-style", options.style);
       else el.removeAttribute("data-canvasflow-line-style");
@@ -264,11 +307,11 @@ export class LineTools {
    * already placed everything for the curve; we reuse its end points
    * (`bezier.from`/`to`, which sit END_GAP out from each card) and sides.
    */
-  private reroute(edge: AnyObj) {
+  private reroute(edge: LineEdge) {
     const path = this.getPath(edge.canvas);
     const bezier = edge.bezier;
-    const fromSide: Side | undefined = edge.from?.side;
-    const toSide: Side | undefined = edge.to?.side;
+    const fromSide = edge.from?.side;
+    const toSide = edge.to?.side;
     if (path === "curved" || !bezier || !fromSide || !toSide || !SIDE_DIR[fromSide] || !SIDE_DIR[toSide]) {
       this.placeBendHandle(edge, null);
       this.forgetLayout(edge);
@@ -292,11 +335,14 @@ export class LineTools {
     l = add(l, alongSide(toSide), toSlot.offset);
 
     // Facing ends that nearly line up are nudged along their sides until they do.
-    const fromBox: Box | undefined = edge.from.node.getBBox?.();
-    const toBox: Box | undefined = edge.to.node.getBBox?.();
+    // (Both ends have a side, so both are there.)
+    const fromNode = edge.from?.node;
+    const toNode = edge.to?.node;
+    const fromBox: Box | undefined = fromNode?.getBBox?.();
+    const toBox: Box | undefined = toNode?.getBBox?.();
     const aligned = alignFacingEnds(
-      { point: a, side: fromSide, box: fromBox, fixed: isPointed(edge.from.node, fromSide) },
-      { point: l, side: toSide, box: toBox, fixed: isPointed(edge.to.node, toSide) },
+      { point: a, side: fromSide, box: fromBox, fixed: isPointed(fromNode, fromSide) },
+      { point: l, side: toSide, box: toBox, fixed: isPointed(toNode, toSide) },
       (fromEnd ? END_GAP : 0) + (toEnd ? END_GAP : 0),
     );
     if (aligned) {
@@ -363,8 +409,8 @@ export class LineTools {
 
     points = dedupe(points);
     const d = points.map((p, i) => `${i ? "L" : "M"}${round(p.x)} ${round(p.y)}`).join(" ");
-    edge.path.interaction?.setAttribute("d", d);
-    edge.path.display?.setAttribute("d", d);
+    edge.path?.interaction?.setAttribute("d", d);
+    edge.path?.display?.setAttribute("d", d);
 
     // Unless it's been moved, the label sits at bezier(0.5). Bend the control points so that lands on
     // the middle of our line (or wherever clears the labels next to it): B(0.5) = (from + 3·cp1 + 3·cp2 + to) / 8.
@@ -377,7 +423,7 @@ export class LineTools {
   // ---------- lines sharing a side ----------
 
   /** The edges with an end on this card. */
-  private edgesOf(canvas: AnyObj, node: AnyObj): AnyObj[] {
+  private edgesOf(canvas: Canvas | undefined, node: CanvasNode | undefined): LineEdge[] {
     if (!canvas || !node) return [];
     try {
       const found = canvas.getEdgesForNode?.(node);
@@ -387,7 +433,7 @@ export class LineTools {
   }
 
   /** Redraw these lines (not ones being redrawn already). */
-  private redraw(edges: Iterable<AnyObj>) {
+  private redraw(edges: Iterable<LineEdge | undefined>) {
     for (const edge of new Set(edges)) {
       if (!edge || this.busy.has(edge)) continue;
       try { edge.updatePath?.(); } catch { /* ignore */ }
@@ -395,7 +441,7 @@ export class LineTools {
   }
 
   /** How much of `side` of this card lines may spread over (see `spreadSide`'s band). */
-  private spreadBand(node: AnyObj, side: Side): number {
+  private spreadBand(node: CanvasNode | undefined, side: Side): number {
     if (isPointed(node, side)) return 0;
     let shape: unknown;
     try { shape = node?.getData?.()?.[SHAPE_KEY]; } catch { /* ignore */ }
@@ -403,7 +449,7 @@ export class LineTools {
   }
 
   /** Where each line with an end on `side` of this card attaches, keyed `${edge.id}:${from|to}`. */
-  private sideSlots(canvas: AnyObj, node: AnyObj, side: Side): Map<string, SideSlot> | null {
+  private sideSlots(canvas: Canvas | undefined, node: CanvasNode | undefined, side: Side): Map<string, SideSlot> | null {
     const box: Box | undefined = node?.getBBox?.();
     if (!box) return null;
     const entries: Array<{ key: string; other: Point }> = [];
@@ -411,7 +457,7 @@ export class LineTools {
       for (const [end, other] of [["from", "to"], ["to", "from"]] as const) {
         const here = e?.[end];
         const there = e?.[other];
-        if (here?.node !== node || here.side !== side || !SIDE_DIR[there?.side as Side]) continue;
+        if (here?.node !== node || here?.side !== side || !there?.side || !SIDE_DIR[there.side]) continue;
         const otherBox: Box | undefined = there.node?.getBBox?.();
         if (!otherBox) continue;
         entries.push({ key: `${e.id}:${end}`, other: sideMiddle(otherBox, there.side) });
@@ -426,11 +472,11 @@ export class LineTools {
    * lines. Lines whose place has changed because of this one (it moved, was
    * added, or switched sides) are redrawn too.
    */
-  private spreadEnds(edge: AnyObj, fromSide: Side, toSide: Side): { from: SpreadEnd | null; to: SpreadEnd | null } {
+  private spreadEnds(edge: LineEdge, fromSide: Side, toSide: Side): SpreadEnds {
     const canvas = edge.canvas;
-    const previous: { from: SpreadEnd | null; to: SpreadEnd | null } | undefined = edge[SPREAD];
-    const result: { from: SpreadEnd | null; to: SpreadEnd | null } = { from: null, to: null };
-    const stale: AnyObj[] = [];
+    const previous = edge[SPREAD];
+    const result: SpreadEnds = { from: null, to: null };
+    const stale: LineEdge[] = [];
 
     for (const [end, side] of [["from", fromSide], ["to", toSide]] as const) {
       const node = edge[end]?.node;
@@ -444,7 +490,7 @@ export class LineTools {
         for (const otherEnd of ["from", "to"] as const) {
           if (other[otherEnd]?.node !== node || other[otherEnd]?.side !== side) continue;
           const want = slots?.get(`${other.id}:${otherEnd}`) ?? { offset: 0, lane: 0 };
-          const had: SpreadEnd | null | undefined = other[SPREAD]?.[otherEnd];
+          const had = other[SPREAD]?.[otherEnd];
           const hadSlot = had && had.node === node && had.side === side ? had.slot : { offset: 0, lane: 0 };
           if (want.offset !== hadSlot.offset || want.lane !== hadSlot.lane) stale.push(other);
         }
@@ -467,8 +513,8 @@ export class LineTools {
    * order of id: each one keeps clear of the ones before it, and the ones
    * after it are redrawn when it moves into their way (or out of it).
    */
-  private placeLabel(edge: AnyObj, points: Point[]): Point {
-    const old: Box | null | undefined = edge[LABEL_BOX];
+  private placeLabel(edge: LineEdge, points: Point[]): Point {
+    const old = edge[LABEL_BOX];
     const text: unknown = edge.label;
     let moved = false;
     try { moved = !!(edge.unknownData ?? edge.getData?.())?.[LABEL_POS_KEY]; } catch { /* ignore */ }
@@ -486,7 +532,7 @@ export class LineTools {
     const id = String(edge.id ?? "");
     const taken: Box[] = [];
     for (const other of this.neighbours(edge)) {
-      const box: Box | null | undefined = other[LABEL_BOX];
+      const box = other[LABEL_BOX];
       if (box && String(other.id ?? "") < id) taken.push(box);
     }
     const spot = pickLabelSpot(points, size, taken);
@@ -498,7 +544,7 @@ export class LineTools {
 
     if (!old || Math.abs(old.minX - box.minX) > 0.5 || Math.abs(old.minY - box.minY) > 0.5) {
       const later = this.laterNeighbours(edge).filter(other => {
-        const theirs: Box | null | undefined = other[LABEL_BOX];
+        const theirs = other[LABEL_BOX];
         if (!theirs) return false;
         const centre = { x: (theirs.minX + theirs.maxX) / 2, y: (theirs.minY + theirs.maxY) / 2 };
         // Theirs was pushed aside (maybe by this one), or this one now lands near it.
@@ -510,26 +556,26 @@ export class LineTools {
   }
 
   /** Edges sharing a card with this one. */
-  private neighbours(edge: AnyObj): AnyObj[] {
+  private neighbours(edge: LineEdge): LineEdge[] {
     const set = new Set([...this.edgesOf(edge.canvas, edge.from?.node), ...this.edgesOf(edge.canvas, edge.to?.node)]);
     set.delete(edge);
     return Array.from(set);
   }
 
-  private laterNeighbours(edge: AnyObj): AnyObj[] {
+  private laterNeighbours(edge: LineEdge): LineEdge[] {
     const id = String(edge.id ?? "");
     return this.neighbours(edge).filter(other => String(other.id ?? "") > id);
   }
 
   /** Drop what we remembered about this line's layout: it's no longer an elbow line. */
-  private forgetLayout(edge: AnyObj) {
+  private forgetLayout(edge: LineEdge) {
     delete edge[SPREAD];
     delete edge[LABEL_BOX];
   }
 
   /** Run `fn` once this line is drawn, so the lines it redraws see where it is now. */
-  private pending = new Map<AnyObj, Array<() => void>>();
-  private afterReroute(edge: AnyObj, fn: () => void) {
+  private pending = new Map<LineEdge, Array<() => void>>();
+  private afterReroute(edge: LineEdge, fn: () => void) {
     const list = this.pending.get(edge);
     if (list) list.push(fn);
     else this.pending.set(edge, [fn]);
@@ -538,8 +584,8 @@ export class LineTools {
   // ---------- dragging the bend ----------
 
   /** Put the invisible grab strip over the middle stretch of an elbow line, or take it away. */
-  private placeBendHandle(edge: AnyObj, handle: { bend: Bend; from: Point; to: Point } | null) {
-    let el: SVGPathElement | undefined = edge[BEND_HANDLE];
+  private placeBendHandle(edge: LineEdge, handle: { bend: Bend; from: Point; to: Point } | null) {
+    let el = edge[BEND_HANDLE];
     if (!handle || !edge.lineGroupEl) {
       if (el) {
         el.remove();
@@ -558,11 +604,11 @@ export class LineTools {
     if (el.parentNode !== edge.lineGroupEl) edge.lineGroupEl.appendChild(el);
     el.setAttribute("d", `M${round(handle.from.x)} ${round(handle.from.y)} L${round(handle.to.x)} ${round(handle.to.y)}`);
     el.dataset.axis = handle.bend.axis;
-    (el as AnyObj).canvasflowBend = { bend: handle.bend, value: handle.from[handle.bend.axis] };
+    el.canvasflowBend = { bend: handle.bend, value: handle.from[handle.bend.axis] };
   }
 
   /** Drag the middle stretch sideways. A press that doesn't move stays a click (which selects the line). */
-  private wireBendDrag(edge: AnyObj, el: SVGPathElement) {
+  private wireBendDrag(edge: LineEdge, el: BendHandleEl) {
     let suppressClick = false;
     el.addEventListener("click", evt => {
       if (!suppressClick) return;
@@ -573,7 +619,7 @@ export class LineTools {
 
     el.addEventListener("pointerdown", (down: PointerEvent) => {
       const canvas = edge.canvas;
-      const current: { bend: Bend; value: number } | undefined = (el as AnyObj).canvasflowBend;
+      const current = el.canvasflowBend;
       if (!down.isPrimary || down.button !== 0 || !canvas || canvas.readonly || !current) return;
       // Otherwise Obsidian would pull the nearer end off its card.
       down.stopPropagation();
@@ -582,7 +628,7 @@ export class LineTools {
 
       const doc = el.ownerDocument;
       const { bend, value: startValue } = current;
-      const pointer: Point = canvas.posFromEvt(down);
+      const pointer = canvas.posFromEvt?.(down);
       if (!pointer) return;
       const before = JSON.stringify(edge.unknownData?.[BEND_KEY] ?? null);
       let dragging = false;
@@ -595,7 +641,8 @@ export class LineTools {
           try { if (!canvas.selection?.has(edge)) canvas.selectOnly?.(edge); } catch { /* ignore */ }
         }
         evt.preventDefault();
-        const at: Point = canvas.posFromEvt(evt);
+        const at = canvas.posFromEvt?.(evt);
+        if (!at) return;
         let value = startValue + at[bend.axis] - pointer[bend.axis];
         value = Math.min(bend.max, Math.max(bend.min, value));
         const snap = BEND_SNAP / (canvas.scale || 1);
@@ -624,8 +671,9 @@ export class LineTools {
   // ---------- action bar ----------
 
   /** Add the "Line style" button when the selection includes lines. */
-  renderButtons(canvas: AnyObj, insert: (btn: HTMLElement) => void, makeButton: (icon: string, label: string, active?: boolean) => HTMLButtonElement) {
-    const selection: AnyObj[] = Array.from(canvas?.selection ?? []);
+  renderButtons(canvas: Canvas | undefined, insert: (btn: HTMLElement) => void, makeButton: (icon: string, label: string, active?: boolean) => HTMLButtonElement) {
+    if (!canvas) return;
+    const selection = Array.from(canvas.selection ?? []);
     const edges = selection.filter(item => this.isEdge(item));
     if (!edges.length) return;
 
@@ -636,7 +684,7 @@ export class LineTools {
 
     const update = (change: (o: LineOptions) => LineOptions) => {
       for (const edge of edges) this.setOptions(edge, change(this.getOptions(edge)));
-      try { canvas.pushHistory?.(canvas.getData()); } catch { /* ignore */ }
+      pushHistory(canvas);
       try { canvas.requestSave?.(); } catch { /* ignore */ }
       try { canvas.menu?.render?.(); } catch { /* ignore */ }
     };
@@ -658,8 +706,8 @@ export class LineTools {
   // ---------- bottom bar ----------
 
   /** The curved / straight / elbow button in the bar at the bottom of the canvas. */
-  private addPathButton(canvas: AnyObj) {
-    const bar: HTMLElement | undefined = canvas.cardMenuEl ?? canvas.wrapperEl?.querySelector?.(".canvas-card-menu");
+  private addPathButton(canvas: Canvas) {
+    const bar = canvas.cardMenuEl ?? canvas.wrapperEl?.querySelector?.<HTMLElement>(".canvas-card-menu");
     if (!bar || bar.querySelector(`.${PATH_BUTTON_CLASS}`)) return;
 
     const button = createDiv();
@@ -685,8 +733,10 @@ export class LineTools {
   }
 
   /** Show the current path type on the bottom-bar button (also after undo). */
-  updatePathButton(canvas: AnyObj) {
-    const bar: HTMLElement | undefined = canvas.cardMenuEl ?? canvas.wrapperEl?.querySelector?.(".canvas-card-menu");
+  updatePathButton(canvas: Canvas | undefined) {
+    // Called with a line's canvas, which it may not have yet.
+    if (!canvas) return;
+    const bar = canvas.cardMenuEl ?? canvas.wrapperEl?.querySelector?.<HTMLElement>(".canvas-card-menu");
     const button = bar?.querySelector<HTMLElement>(`.${PATH_BUTTON_CLASS}`);
     if (!button) return;
     const path = this.getPath(canvas);
@@ -733,10 +783,19 @@ export function showStrokeMenu(
   menu.showAtPosition({ x: rect.left, y: rect.bottom + 4 });
 }
 
+/** Add the canvas's current state to its undo history. */
+function pushHistory(canvas: Canvas) {
+  try {
+    if (!canvas.pushHistory) return;
+    const data = canvas.getData?.();
+    if (data) canvas.pushHistory(data);
+  } catch { /* ignore */ }
+}
+
 // ---------- geometry ----------
 
 /** Does this card's shape come to a point in the middle of `side`? */
-function isPointed(node: AnyObj, side: Side): boolean {
+function isPointed(node: CanvasNode | undefined, side: Side): boolean {
   try {
     const id = node?.getData?.()?.[SHAPE_KEY];
     return typeof id === "string" && !!(POINTED_SIDES as Record<string, string[]>)[id]?.includes(side);
@@ -755,7 +814,7 @@ function isPointed(node: AnyObj, side: Side): boolean {
  * - Sides facing the same way (a U): the bend sits beyond both leads, stored
  *   as `out`, the distance past the farther one.
  */
-function getBend(edge: AnyObj, fromDir: Point, toDir: Point, p1: Point, p2: Point): Bend | null {
+function getBend(edge: LineEdge, fromDir: Point, toDir: Point, p1: Point, p2: Point): Bend | null {
   const axis = fromDir.x !== 0 && toDir.x !== 0 ? "x" : fromDir.y !== 0 && toDir.y !== 0 ? "y" : null;
   if (!axis) return null;
   const across = axis === "x" ? "y" : "x";
@@ -766,12 +825,13 @@ function getBend(edge: AnyObj, fromDir: Point, toDir: Point, p1: Point, p2: Poin
   const a2 = p2[axis];
   const dir = fromDir[axis];
   const stored = edge.unknownData?.[BEND_KEY];
+  const isObject = typeof stored === "object" && stored !== null;
   const number = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
   if (dir === toDir[axis]) {
     const outer = dir > 0 ? Math.max(a1, a2) : Math.min(a1, a2);
     const far = outer + dir * BEND_MAX_OUT;
-    const out = number(stored?.out);
+    const out = number(isObject && "out" in stored ? stored.out : undefined);
     return {
       axis,
       min: Math.min(outer, far),
@@ -784,7 +844,7 @@ function getBend(edge: AnyObj, fromDir: Point, toDir: Point, p1: Point, p2: Poin
   // The second card has to be far enough ahead of the first for a Z to fit.
   const span = a2 - a1;
   if (span * dir < 1) return null;
-  const at = number(stored?.at);
+  const at = number(isObject && "at" in stored ? stored.at : undefined);
   return {
     axis,
     min: Math.min(a1, a2),
@@ -815,9 +875,10 @@ function dedupe(points: Point[]): Point[] {
 }
 
 /** Is the label at `centre` sitting at the middle of this line (where it goes when nothing is in its way)? */
-function nearMiddle(edge: AnyObj, centre: Point): boolean {
+function nearMiddle(edge: LineEdge, centre: Point): boolean {
   try {
-    const path = edge.path.display as SVGPathElement;
+    const path = edge.path?.display;
+    if (!path) return true;
     const total = path.getTotalLength();
     const p = path.getPointAtLength(total / 2);
     return Math.hypot(p.x - centre.x, p.y - centre.y) < 1;
