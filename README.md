@@ -243,3 +243,5 @@ If you keep the code somewhere else, the build can copy the plugin into your vau
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+CanvasFlow lays out diagrams with [dagre](https://github.com/dagrejs/dagre) and [graphlib](https://github.com/dagrejs/graphlib), both MIT licensed, copyright (c) 2012-2014 Chris Pettitt. Their license notice is included at the top of `main.js`.
