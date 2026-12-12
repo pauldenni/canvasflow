@@ -2,6 +2,8 @@
 
 Flowcharts and diagrams on Obsidian's Canvas. Draw a diagram on a canvas and get Mermaid code, or start from Mermaid code and get a canvas you can arrange by hand. Your diagrams stay ordinary `.canvas` files and ordinary `mermaid` code blocks, so they keep working with or without the plugin.
 
+![A flowchart on a canvas with its Mermaid code in the panel beside it](assets/canvasflow-hero.png)
+
 - **Mermaid, both ways:** a live code panel beside the canvas, notes whose Mermaid diagrams you can edit as a canvas, and commands to copy or add diagrams as code.
 - **Five diagram types:** flowcharts, state diagrams, mindmaps, ER diagrams and class diagrams.
 - **Diagramming tools:** 28 shapes, dashed and dotted lines, straight and elbow lines, movable line labels, text formatting and card locking.
@@ -15,6 +17,8 @@ In Obsidian, open **Settings → Community plugins → Browse**, search for **Ca
 ## Shapes
 
 Click **Add shape** in the bar at the bottom of the canvas and pick one of 28 shapes, from rectangles, diamonds and circles to cylinders, documents, clouds and arrows. Click a shape to add it in the middle of the view, or drag it where you want it, then type its label.
+
+![The Add shape menu open on a canvas](assets/canvasflow-shapes.png)
 
 A shape is a text card underneath, so colors, connections and everything else work as usual. Select a card and use **Change shape** in its action bar to change its shape or turn it back into a plain card. **Outline style** sets the outline to solid, dashed or dotted, and its thickness.
 
@@ -37,6 +41,8 @@ Click the **lock** button in any card's action bar to lock it. A locked card can
 
 Click the `</>` button at the end of the canvas's bottom bar, or run **Open Mermaid code panel**, to see the canvas as Mermaid code in the right sidebar. It updates both ways:
 
+![Typing a new line in the code panel adds a card to the canvas, and renaming a card on the canvas updates the code](assets/canvasflow-demo.gif)
+
 - **Draw on the canvas** and the code updates.
 - **Edit the code** and the canvas updates a moment after you stop typing. Only what you changed changes: cards keep their place, new nodes appear next to the card they connect to, and locked cards are never removed. If an edit would remove most of the canvas, the panel asks first.
 
@@ -49,6 +55,8 @@ The canvas is what gets saved, so when you click away, the code is rewritten in 
 In live preview, hover over a Mermaid diagram in a note and click **Edit as a canvas** at its top right. You can also put the cursor in the code and run **Edit Mermaid block as a canvas**, or choose it from the right-click menu.
 
 The first time, CanvasFlow makes a canvas next to the note (for example `My note flowchart.canvas`) and opens it beside the note. After that, the note and the canvas keep each other up to date: change either one, and the other follows a couple of seconds after it's saved.
+
+![A note with a Mermaid flowchart beside the canvas linked to it](assets/canvasflow-linked-note.png)
 
 The block gets one extra line starting `%% CanvasFlow link`, which Mermaid ignores. It's how the note and the canvas find each other, even after you rename or move them. Delete it to unlink them. Once the canvas changes, the block is rewritten in CanvasFlow's layout, so comments and line order aren't kept.
 
