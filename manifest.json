@@ -1,7 +1,7 @@
 {
   "id": "canvasflow",
   "name": "CanvasFlow",
-  "version": "0.7.5",
+  "version": "0.7.6",
   "minAppVersion": "1.7.2",
   "description": "Edit Mermaid flowcharts by drawing them on Canvas, and turn any canvas flowchart into Mermaid code. Adds shapes, line styles, labels and a focus mode, plus an agent skill so AI assistants can draw flowcharts for you.",
   "author": "Paul Denni",
