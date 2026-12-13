@@ -1,6 +1,6 @@
 import { Menu, addIcon, setIcon, setTooltip } from "obsidian";
 import {
-  Box, Point, SIDE_DIR, Side, SideSlot, alignFacingEnds, alongSide, pickLabelSpot, pointAlong, routeElbow, sideMiddle, spreadSide,
+  Box, Point, SIDE_DIR, Side, SideSlot, alignFacingEnds, alongSide, fitFacingLeads, pickLabelSpot, pointAlong, routeElbow, sideMiddle, spreadSide,
 } from "./elbowRoute";
 import { POINTED_SIDES, SHAPE_KEY } from "./shapeGeometry";
 import { LABEL_POS_KEY, LineLabels } from "./lineLabels";
@@ -415,12 +415,15 @@ export class LineTools {
       if (toEnd?.el) toEnd.el.style.transform = arrowTransform(l, toward.x, toward.y);
       points = [start, end];
     } else {
-      const p1 = add(s, fromDir, ELBOW_LEAD);
-      const p2 = add(c, toDir, ELBOW_LEAD);
+      let p1 = add(s, fromDir, ELBOW_LEAD);
+      let p2 = add(c, toDir, ELBOW_LEAD);
       const boxes = [fromBox, toBox].filter(Boolean) as Box[];
       // Arrowheads keep Obsidian's placement: they already face the card's side.
       const start = fromEnd ? s : a;
       const end = toEnd ? c : l;
+      // Cards close together leave no room for two full leads: share what there is.
+      const fitted = fitFacingLeads(start, p1, p2, end, fromSide, toSide);
+      if (fitted) ({ p1, p2 } = fitted);
       // An end moved along its side takes its arrowhead with it.
       if (fromSlot.offset && fromEnd?.el) fromEnd.el.style.transform = arrowTransform(a, -fromDir.x, -fromDir.y);
       if (toSlot.offset && toEnd?.el) toEnd.el.style.transform = arrowTransform(l, -toDir.x, -toDir.y);

@@ -226,6 +226,35 @@ function round2(n: number): number {
 // ---------- routing ----------
 
 /**
+ * Where the leads out of two facing sides (bottom to top, right to left)
+ * should end, when the cards are too close for both leads at full length.
+ * Without this the leads overlap, the only straight-through route doubles
+ * back on itself, and the router goes all the way around a card instead.
+ *
+ * @param start, end  where the line starts and ends
+ * @param p1, p2      the ends of the full-length leads
+ * @returns the shortened lead ends, meeting halfway between start and end
+ *          along the line's direction, or null when they fit as they are
+ *          (or the sides don't face each other, or the cards overlap)
+ */
+export function fitFacingLeads(
+  start: Point, p1: Point, p2: Point, end: Point, fromSide: Side, toSide: Side,
+): { p1: Point; p2: Point } | null {
+  const dir = SIDE_DIR[fromSide];
+  const toDir = SIDE_DIR[toSide];
+  if (dir.x + toDir.x !== 0 || dir.y + toDir.y !== 0) return null;
+  const along = (p: Point) => p.x * dir.x + p.y * dir.y;
+  const room = along(end) - along(start);
+  if (room <= 0) return null;
+  if (along(p1) <= along(p2)) return null;
+  const half = room / 2;
+  return {
+    p1: { x: start.x + dir.x * half, y: start.y + dir.y * half },
+    p2: { x: end.x + toDir.x * half, y: end.y + toDir.y * half },
+  };
+}
+
+/**
  * @param start  where the line starts (on the card, or at the arrowhead gap)
  * @param p1     the end of the lead out of the first card
  * @param p2     the end of the lead out of the second card
